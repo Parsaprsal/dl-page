@@ -204,14 +204,91 @@ async function runDownload() {
             showConfirmButton: false
         });
     } catch (err) {
-        if (err.message === '401') {
-            localStorage.removeItem(LS_TOKEN);
-            Swal.fire({ icon: 'error', title: 'Invalid Token', text: 'Token rejected by GitHub. Try again with a new token.' });
-        } else {
-            Swal.fire({ icon: 'error', title: 'Error', text: err.message });
-        }
+        handleError(err);
     }
 }
+
+function handleError(err) {
+    if (err.message === '401') {
+        localStorage.removeItem(LS_TOKEN);
+        Swal.fire({ icon: 'error', title: 'Invalid Token', text: 'Token rejected by GitHub. Try again with a new token.' });
+    } else {
+        Swal.fire({ icon: 'error', title: 'Error', text: err.message });
+    }
+}
+
+// ===== Cancel all running / queued workflows =====
+async function cancelRunningWorkflows() {
+    const token = await getToken();
+    if (!token) return;
+
+    Swal.fire({
+        title: 'Checking',
+        text: 'Checking running workflows...',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading(); }
+    });
+
+    try {
+        const runs = await getActiveRuns(token);
+        if (!runs.length) {
+            Swal.fire({ icon: 'info', title: 'Nothing to cancel', text: 'No workflow is running right now.' });
+            return;
+        }
+
+        const extra = runs.length > 5 ? `<div style="color:#aaa;">...and ${runs.length - 5} more</div>` : '';
+        const confirm = await Swal.fire({
+            icon: 'warning',
+            title: `Cancel ${runs.length} running workflow${runs.length > 1 ? 's' : ''}?`,
+            html: runsToHtml(runs) + extra,
+            showCancelButton: true,
+            confirmButtonText: 'Yes, cancel all',
+            cancelButtonText: 'No'
+        });
+        if (!confirm.isConfirmed) return;
+
+        Swal.fire({
+            title: 'Cancelling',
+            text: 'Sending cancel requests...',
+            allowOutsideClick: false,
+            didOpen: () => { Swal.showLoading(); }
+        });
+
+        const results = await Promise.all(runs.map(async r => {
+            const res = await fetch(
+                `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/actions/runs/${r.id}/cancel`,
+                { method: 'POST', headers: ghHeaders(token) }
+            );
+            return { run: r, status: res.status };
+        }));
+
+        if (results.some(x => x.status === 401)) throw new Error('401');
+
+        const ok = results.filter(x => x.status === 202).length;
+        const failed = results.filter(x => x.status !== 202);
+
+        if (!failed.length) {
+            Swal.fire({
+                icon: 'success',
+                title: 'Cancelled',
+                text: `${ok} workflow run${ok > 1 ? 's' : ''} cancelled.`,
+                timer: 3000,
+                showConfirmButton: false
+            });
+        } else {
+            const lines = failed.map(x => `<div>#${escapeHtml(x.run.run_number)} ${escapeHtml(x.run.name)}: HTTP ${x.status}</div>`).join('');
+            Swal.fire({
+                icon: 'warning',
+                title: 'Some runs could not be cancelled',
+                html: `<div style="color:#aaa;">${ok} cancelled, ${failed.length} failed.</div>${lines}`
+            });
+        }
+    } catch (err) {
+        handleError(err);
+    }
+}
+
+document.getElementById('cancelBtn').addEventListener('click', cancelRunningWorkflows);
 
 formEl.addEventListener('submit', e => {
     e.preventDefault();
