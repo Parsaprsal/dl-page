@@ -236,7 +236,13 @@ async function runDownload() {
 
         inputs.urls = urls.join(P.urlsSeparator ?? ' ');
         inputs.password = passwordEl ? passwordEl.value : '';
-        extraFields().forEach(el => { inputs[el.name] = el.value; });
+        extraFields().forEach(el => {
+            let v = el.value;
+            // فیلدهای چندخطی که باید با جداکننده مشخص به یه رشته تبدیل بشن (joinLines توی config.js)
+            const sep = (P.joinLines || {})[el.name];
+            if (sep !== undefined) v = v.split(/\r?\n/).map(x => x.trim()).filter(Boolean).join(sep);
+            inputs[el.name] = v;
+        });
 
         if (P.trackerFile) {
             const id = randomId();

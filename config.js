@@ -1,5 +1,5 @@
 // نسخه app.js: هر بار app.js رو عوض کردی این عدد رو بالا ببر (فقط همین‌جا، به HTMLها دست نزن)
-const APP_VERSION = 9;
+const APP_VERSION = 6;
 
 // ======================= تنظیمات مشترک بین همه پنل‌ها =======================
 // (توکن اینجا نیست! توکن فقط توی مرورگر خودت ذخیره می‌شه)
@@ -23,6 +23,7 @@ const PANELS = {
         skipInputs: [],                 // اسم ورودی‌هایی که workflow نداره و نباید فرستاده بشن
         renameInputs: {},               // تغییر اسم ورودی، مثلاً { urls: "video_urls" }
         urlsSeparator: " ",             // جداکننده لینک‌ها توی ورودی (مثلاً " " یا "\n" یا ",")
+        joinLines: {},                  // فیلدهای چندخطی که با جداکننده به یه رشته تبدیل بشن، مثلاً { files: "," }
         // ورودی‌های ثابتی که همیشه به workflow فرستاده می‌شن (هر کدوم که workflow نداره پاکش کن)
         fixedInputs: {
             send_to_bale: "true",
@@ -55,6 +56,23 @@ const PANELS = {
         trackerFile: true,
         skipInputs: [],
         renameInputs: {},
+        urlsSeparator: " ",
+        fixedInputs: {
+            send_to_bale: "true",
+            save_to_github: "false",
+            bale_user_id: COMMON.baleUserId
+        }
+    },
+
+    // ---- پنل تورنت (tor.html) ---- اسم فایل workflow رو چک کن
+    tor: {
+        repo: "torrent-downloader",
+        workflow: "torrent-downloader.yml",
+        githubFolder: "downloadings",
+        trackerFile: true,
+        skipInputs: [],
+        renameInputs: { files: "file_filter" },   // فیلد Files صفحه = ورودی file_filter توی workflow
+        joinLines: { files: "," },                // هر خط فیلد Files با کاما به هم وصل می‌شه
         urlsSeparator: " ",
         fixedInputs: {
             send_to_bale: "true",
