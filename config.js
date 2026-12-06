@@ -45,5 +45,21 @@ const PANELS = {
             save_to_github: "false",
             bale_user_id: COMMON.baleUserId
         }
+    },
+
+    // ---- پنل تلگرام (tg.html) ---- اسم فایل workflow رو چک کن
+    tg: {
+        repo: "telegram-downloader",
+        workflow: "telegram-downloader.yml",
+        githubFolder: "downloadings",
+        trackerFile: true,
+        skipInputs: [],
+        renameInputs: {},
+        urlsSeparator: " ",
+        fixedInputs: {
+            send_to_bale: "true",
+            save_to_github: "false",
+            bale_user_id: COMMON.baleUserId
+        }
     }
 };
