@@ -105,6 +105,47 @@ async function triggerWorkflow(token, inputs) {
     if (res.status !== 204) throw new Error(`Trigger failed (${res.status}): ${await res.text()}`);
 }
 
+
+// ===== Check running workflows =====
+function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function formatElapsed(fromIso) {
+    if (!fromIso) return '-';
+    const sec = Math.max(0, Math.floor((Date.now() - new Date(fromIso).getTime()) / 1000));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h ? h + 'h ' : '') + (m ? m + 'm ' : '') + s + 's';
+}
+
+async function getActiveRuns(token) {
+    const base = CONFIG.checkAllWorkflows
+        ? `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/actions/runs`
+        : `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/actions/workflows/${CONFIG.workflow}/runs`;
+
+    const statuses = ['in_progress', 'queued'];
+    const results = await Promise.all(statuses.map(async st => {
+        const res = await fetch(`${base}?status=${st}&per_page=10&_=${Date.now()}`, { headers: ghHeaders(token), cache: 'no-store' });
+        if (res.status === 401) throw new Error('401');
+        if (!res.ok) throw new Error(`Could not check running workflows (${res.status}): ${await res.text()}`);
+        return (await res.json()).workflow_runs || [];
+    }));
+    return results.flat();
+}
+
+function runsToHtml(runs) {
+    return runs.slice(0, 5).map(r => `
+        <div style="text-align:left; margin:10px 0; padding:10px; border:1px solid #333; border-radius:8px; background:#121212; font-size:14px;">
+            <div><b>${escapeHtml(r.display_title || r.name)}</b> <span style="color:#777;">#${escapeHtml(r.run_number)}</span></div>
+            <div>Workflow: ${escapeHtml(r.name)}</div>
+            <div>Status: <b>${escapeHtml(r.status)}</b></div>
+            <div>Triggered by: ${escapeHtml(r.triggering_actor?.login || r.actor?.login || '-')} (${escapeHtml(r.event)})</div>
+            <div>Started: ${escapeHtml(r.run_started_at ? new Date(r.run_started_at).toLocaleString() : '-')}</div>
+            <div>Running for: ${escapeHtml(formatElapsed(r.run_started_at || r.created_at))}</div>
+            <div><a href="${escapeHtml(r.html_url)}" target="_blank" style="color:#21a363;">Open run on GitHub</a></div>
+        </div>`).join('');
+}
+
 // ===== Submit =====
 async function runDownload() {
     const urls = urlsEl.value.split('\n').map(u => u.trim()).filter(Boolean);
@@ -119,12 +160,27 @@ async function runDownload() {
 
     Swal.fire({
         title: 'Processing Request',
-        text: 'Uploading tracker file and triggering workflow...',
+        text: 'Checking running workflows...',
         allowOutsideClick: false,
         didOpen: () => { Swal.showLoading(); }
     });
 
     try {
+        // قبل از شروع، چک کن workflow در حال اجرا نداشته باشیم
+        const activeRuns = await getActiveRuns(token);
+        if (activeRuns.length) {
+            const extra = activeRuns.length > 5 ? `<div style="color:#aaa;">...and ${activeRuns.length - 5} more</div>` : '';
+            Swal.fire({
+                icon: 'warning',
+                title: 'A workflow is already running',
+                html: `<div style="color:#aaa;">Download was not started.</div>${runsToHtml(activeRuns)}${extra}`,
+                confirmButtonText: 'OK'
+            });
+            return;
+        }
+
+        Swal.update({ text: 'Uploading tracker file and triggering workflow...' });
+
         const id = randomId();
         const mdFilename = `downloading_${id}.md`;
         const mdContent = urls.map(u => `"${u}","${id}"`).join('\n') + '\n';
