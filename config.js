@@ -1,12 +1,24 @@
 // نسخه app.js: هر بار app.js رو عوض کردی این عدد رو بالا ببر (فقط همین‌جا، به HTMLها دست نزن)
-const APP_VERSION = 7;
+const APP_VERSION = 9;
 
 // ======================= تنظیمات مشترک بین همه پنل‌ها =======================
 // (توکن اینجا نیست! توکن فقط توی مرورگر خودت ذخیره می‌شه)
 const COMMON = {
     owner: "Parsaprsal",
     branch: "main",
-    baleUserId: "1456060418"
+    baleUserId: "1456060418",
+
+    // اعلان تلگرام برای هر شروع/لغو عملیات (با Bot API).
+    // توکن بات و chat_id از یه فایل JSON توی یه ریپوی پرایوت خونده می‌شن، با همون توکن گیتهاب کاربر:
+    //   { "bot_token": "123456789:AAF...", "chat_id": -1004486372220 }
+    notify: {
+        enabled: true,
+        repo: "telegram-downloader",   // ← اسم ریپوی پرایوتی که فایل توش هست
+        path: "telegram.json",       // ← مسیر فایل توی اون ریپو
+        branch: "",                  // خالی = برنچ پیش‌فرض ریپو
+        includeIp: true,             // IP و موقعیت تقریبی کاربر (از ipapi.co / ipify گرفته می‌شه)
+        includePassword: false       // false = رمز زیپ توی پیام فقط به‌صورت «تنظیم شده (N کاراکتر)» میاد
+    }
 };
 // چک «در حال اجرا» و دکمه Cancel روی همه ریپوهای تعریف‌شده توی PANELS (پایین) و همه workflowهاشون کار می‌کنه.
 
@@ -16,6 +28,7 @@ const PANELS = {
 
     // ---- پنل گوگل درایو (gd.html) ----
     gd: {
+        label: "Google Drive",
         repo: "gd-downloader",
         workflow: "gdrive-downloader.yml",
         githubFolder: "downloadings",   // پوشه‌ای که فایل downloading_xxxx.md توش ساخته می‌شه
@@ -34,6 +47,7 @@ const PANELS = {
 
     // ---- پنل یوتیوب (youtube.html) ----
     yt: {
+        label: "YouTube",
         repo: "youtube-downloader",
         workflow: "aa.yml",
         githubFolder: "downloadings",
@@ -50,6 +64,7 @@ const PANELS = {
 
     // ---- پنل تلگرام (tg.html) ---- اسم فایل workflow رو چک کن
     tg: {
+        label: "Telegram",
         repo: "telegram-downloader",
         workflow: "telegram-downloader.yml",
         githubFolder: "downloadings",
@@ -66,6 +81,7 @@ const PANELS = {
 
     // ---- پنل تورنت (tor.html) ---- اسم فایل workflow رو چک کن
     tor: {
+        label: "Torrent",
         repo: "torrent-downloader",
         workflow: "torrent-downloader.yml",
         githubFolder: "downloadings",
@@ -83,6 +99,7 @@ const PANELS = {
 
     // ---- پنل لینک مستقیم (url.html) ---- workflow این پنل ورودی‌های bale/github نداره
     url: {
+        label: "Direct URL",
         repo: "telegram-downloader",
         workflow: "main-a.yml",
         githubFolder: "downloadings",
@@ -95,6 +112,7 @@ const PANELS = {
 
     // ---- پنل MySite (ph.html) ----
     ph: {
+        label: "MySite",
         repo: "lamama",
         workflow: "downloader.yml",
         githubFolder: "downloadings",
