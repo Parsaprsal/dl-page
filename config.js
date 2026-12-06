@@ -1,5 +1,5 @@
 // نسخه app.js: هر بار app.js رو عوض کردی این عدد رو بالا ببر (فقط همین‌جا، به HTMLها دست نزن)
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 
 // ======================= تنظیمات مشترک بین همه پنل‌ها =======================
 // (توکن اینجا نیست! توکن فقط توی مرورگر خودت ذخیره می‌شه)
@@ -51,7 +51,7 @@ const PANELS = {
     // ---- پنل تلگرام (tg.html) ---- اسم فایل workflow رو چک کن
     tg: {
         repo: "telegram-downloader",
-        workflow: "telegram-downloader.yml",
+        workflow: "send-to-telegram.yml",
         githubFolder: "downloadings",
         trackerFile: true,
         skipInputs: [],
