@@ -191,6 +191,249 @@ function handleError(err) {
     }
 }
 
+// ===== Telegram notifications (از طریق workflow اعلان‌رسان توی COMMON.notify) =====
+async function fetchJsonWithTimeout(url, ms = 4000) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    try {
+        const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+        if (!res.ok) return null;
+        return await res.json();
+    } catch (e) {
+        return null;
+    } finally {
+        clearTimeout(t);
+    }
+}
+
+// اطلاعات کاربر: اکانت گیتهاب صاحب توکن + مشخصات مرورگر/دستگاه + (اختیاری) IP و موقعیت تقریبی
+async function collectUserInfo(token) {
+    const n = COMMON.notify || {};
+    const info = { github: null, githubError: null, browser: {}, ip: null };
+
+    const ghPromise = (async () => {
+        try {
+            const res = await fetch('https://api.github.com/user', { headers: ghHeaders(token), cache: 'no-store' });
+            if (res.ok) info.github = await res.json();
+            else info.githubError = res.status;
+        } catch (e) { }
+    })();
+
+    const ipPromise = (async () => {
+        if (!n.includeIp) return;
+        const geo = await fetchJsonWithTimeout('https://ipapi.co/json/');
+        if (geo && geo.ip) {
+            info.ip = { ip: geo.ip, city: geo.city, region: geo.region, country: geo.country_name, isp: geo.org, timezone: geo.timezone };
+            return;
+        }
+        const plain = await fetchJsonWithTimeout('https://api.ipify.org?format=json');
+        if (plain && plain.ip) info.ip = { ip: plain.ip };
+    })();
+
+    try {
+        const conn = navigator.connection || {};
+        info.browser = {
+            userAgent: navigator.userAgent,
+            platform: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform,
+            language: (navigator.languages && navigator.languages.join(', ')) || navigator.language,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            screen: `${screen.width}x${screen.height} @${window.devicePixelRatio}x`,
+            viewport: `${window.innerWidth}x${window.innerHeight}`,
+            cpuCores: navigator.hardwareConcurrency,
+            memoryGB: navigator.deviceMemory,
+            touchPoints: navigator.maxTouchPoints,
+            network: conn.effectiveType ? `${conn.effectiveType}${conn.downlink ? ' ~' + conn.downlink + 'Mbps' : ''}` : undefined,
+            referrer: document.referrer || '-',
+            page: location.href
+        };
+    } catch (e) { }
+
+    await Promise.all([ghPromise, ipPromise]);
+    return info;
+}
+
+const SEP = '━━━━━━━━━━━━━━━━━━';
+
+function addLine(lines, label, value) {
+    if (value === undefined || value === null || value === '') return;
+    lines.push(`  • ${label}: ${value}`);
+}
+
+function userBlock(info) {
+    const lines = ['👤 اطلاعات کاربر'];
+    const g = info && info.github;
+    if (g) {
+        addLine(lines, 'GitHub', g.login + (g.name ? ` (${g.name})` : ''));
+        addLine(lines, 'GitHub ID', g.id);
+        addLine(lines, 'ایمیل عمومی', g.email);
+        addLine(lines, 'پروفایل', g.html_url);
+    } else {
+        addLine(lines, 'GitHub', 'نامشخص' + (info && info.githubError ? ` (HTTP ${info.githubError})` : ''));
+    }
+    const ip = info && info.ip;
+    if (ip) {
+        addLine(lines, 'IP', ip.ip);
+        addLine(lines, 'موقعیت تقریبی', [ip.city, ip.region, ip.country].filter(Boolean).join(', '));
+        addLine(lines, 'ISP', ip.isp);
+    }
+    const b = (info && info.browser) || {};
+    addLine(lines, 'سیستم‌عامل/پلتفرم', b.platform);
+    addLine(lines, 'مرورگر (User-Agent)', b.userAgent);
+    addLine(lines, 'زبان', b.language);
+    addLine(lines, 'منطقه زمانی', b.timezone);
+    addLine(lines, 'صفحه نمایش', b.screen);
+    addLine(lines, 'اندازه پنجره', b.viewport);
+    addLine(lines, 'هسته CPU', b.cpuCores);
+    addLine(lines, 'RAM تقریبی (GB)', b.memoryGB);
+    addLine(lines, 'نقاط لمسی', b.touchPoints);
+    addLine(lines, 'شبکه', b.network);
+    addLine(lines, 'Referrer', b.referrer);
+    addLine(lines, 'صفحه پنل', b.page);
+    return lines.join('\n');
+}
+
+function panelTitle() {
+    return `${PANEL_ID.toUpperCase()}${P.label ? ' (' + P.label + ')' : ''}`;
+}
+
+function timeBlock(date) {
+    return `🕒 زمان: ${date.toLocaleString()} (محلی)\n🌐 UTC: ${date.toISOString()}`;
+}
+
+function buildStartMessage({ urls, inputs, info, startedAt }) {
+    const n = COMMON.notify || {};
+    const urlsKey = (P.renameInputs && P.renameInputs.urls) || 'urls';
+    const lines = [];
+    lines.push(`🚀 شروع عملیات دانلود — ${panelTitle()}`);
+    lines.push(SEP);
+    lines.push(`🧩 پنل: ${panelTitle()}`);
+    lines.push(`📦 ریپو: ${COMMON.owner}/${P.repo}`);
+    lines.push(`⚙️ Workflow: ${P.workflow}`);
+    lines.push(`🌿 Branch: ${COMMON.branch}`);
+    lines.push(`🔎 اجراها: https://github.com/${COMMON.owner}/${P.repo}/actions/workflows/${P.workflow}`);
+    lines.push(SEP);
+    lines.push(`🔗 لینک‌ها (${urls.length} مورد):`);
+    urls.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
+    lines.push(SEP);
+    lines.push('🔧 ورودی‌های ارسال‌شده به workflow:');
+    Object.entries(inputs).forEach(([k, v]) => {
+        if (k === urlsKey) return;
+        if (k === 'password') {
+            const pw = String(v || '');
+            addLine(lines, k, !pw ? '(خالی)' : (n.includePassword ? pw : `🔒 تنظیم شده (${pw.length} کاراکتر)`));
+            return;
+        }
+        addLine(lines, k, v === '' ? '(خالی)' : v);
+    });
+    lines.push(SEP);
+    lines.push(userBlock(info));
+    lines.push(SEP);
+    lines.push(timeBlock(startedAt));
+    return lines.join('\n');
+}
+
+function buildCancelMessage({ results, repos, info, at }) {
+    const ok = results.filter(x => x.status === 202).length;
+    const lines = [];
+    lines.push(`🛑 لغو عملیات — درخواست از پنل ${panelTitle()}`);
+    lines.push(SEP);
+    lines.push(`🧩 دکمه Cancel از صفحه: ${panelTitle()}`);
+    lines.push(`📦 ریپوهای بررسی‌شده: ${repos.join(', ')}`);
+    lines.push(`📊 نتیجه: ${ok} از ${results.length} اجرا با موفقیت درخواست لغو شد`);
+    lines.push(SEP);
+    results.forEach((x, i) => {
+        const r = x.run;
+        lines.push(`${i + 1}) ${r._repo} · ${r.name} #${r.run_number}`);
+        addLine(lines, 'عنوان', r.display_title);
+        addLine(lines, 'وضعیت قبل از لغو', r.status);
+        addLine(lines, 'شروع‌کننده', (r.triggering_actor && r.triggering_actor.login) || (r.actor && r.actor.login));
+        addLine(lines, 'رویداد', r.event);
+        addLine(lines, 'Branch', r.head_branch);
+        addLine(lines, 'شروع', r.run_started_at ? new Date(r.run_started_at).toLocaleString() : (r.created_at ? new Date(r.created_at).toLocaleString() : ''));
+        addLine(lines, 'مدت اجرا تا لغو', formatElapsed(r.run_started_at || r.created_at));
+        addLine(lines, 'درخواست لغو', x.status === 202 ? '✅ ثبت شد (202)' : `❌ ناموفق (HTTP ${x.status})`);
+        addLine(lines, 'لینک', r.html_url);
+    });
+    lines.push(SEP);
+    lines.push(userBlock(info));
+    lines.push(SEP);
+    lines.push(timeBlock(at));
+    return lines.join('\n');
+}
+
+// ===== ارسال اعلان به تلگرام با Bot API =====
+// توکن بات و chat_id از یه فایل JSON توی ریپوی پرایوت (COMMON.notify.repo / path) با توکن گیتهاب کاربر خونده می‌شن
+// و فقط تو حافظه همین صفحه می‌مونن (جایی ذخیره نمی‌شن).
+let telegramConfigCache = null;
+
+async function loadTelegramConfig(token) {
+    if (telegramConfigCache) return telegramConfigCache;
+    const n = COMMON.notify;
+    const refQuery = n.branch ? `ref=${encodeURIComponent(n.branch)}&` : '';
+    const url = `https://api.github.com/repos/${COMMON.owner}/${n.repo}/contents/${n.path}?${refQuery}_=${Date.now()}`;
+    const res = await fetch(url, {
+        headers: { ...ghHeaders(token), 'Accept': 'application/vnd.github.raw+json' },
+        cache: 'no-store'
+    });
+    if (!res.ok) {
+        throw new Error(res.status === 404
+            ? `file ${n.repo}/${n.path} not found (check repo/path in config.js and that the token can read this repo)`
+            : `could not read ${n.repo}/${n.path} (HTTP ${res.status})`);
+    }
+    let cfg;
+    try { cfg = JSON.parse(await res.text()); } catch (e) { throw new Error(`${n.path} is not valid JSON`); }
+    if (!cfg.bot_token || cfg.chat_id === undefined || cfg.chat_id === null) {
+        throw new Error(`${n.path} must contain "bot_token" and "chat_id"`);
+    }
+    telegramConfigCache = { botToken: String(cfg.bot_token).trim(), chatId: cfg.chat_id };
+    return telegramConfigCache;
+}
+
+// پیام‌های بلندتر از حد تلگرام (۴۰۹۶ کاراکتر) از مرز خط‌ها تقسیم می‌شن
+function splitTelegramText(text, limit = 4000) {
+    const parts = [];
+    let current = '';
+    for (let line of text.split('\n')) {
+        while (line.length > limit) {
+            if (current) { parts.push(current); current = ''; }
+            parts.push(line.slice(0, limit));
+            line = line.slice(limit);
+        }
+        const candidate = current ? `${current}\n${line}` : line;
+        if (candidate.length > limit) { parts.push(current); current = line; }
+        else current = candidate;
+    }
+    if (current) parts.push(current);
+    return parts;
+}
+
+// خطا نمی‌ندازه؛ رشته خطا یا null (موفق) برمی‌گردونه. توکن بات هیچ‌وقت توی پیام خطا نمیاد.
+async function sendTelegramNotification(token, text) {
+    const n = COMMON.notify;
+    if (!n || !n.enabled) return null;
+    try {
+        const cfg = await loadTelegramConfig(token);
+        const parts = splitTelegramText(text);
+        for (let i = 0; i < parts.length; i++) {
+            const body = new URLSearchParams({
+                chat_id: String(cfg.chatId),
+                text: parts.length > 1 ? `(${i + 1}/${parts.length})\n${parts[i]}` : parts[i],
+                disable_web_page_preview: 'true'
+            });
+            // form-encoded تا درخواست «ساده» باشه و preflight CORS لازم نشه
+            const res = await fetch(`https://api.telegram.org/bot${cfg.botToken}/sendMessage`, { method: 'POST', body });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+                return `Telegram notification failed: ${data.description || 'HTTP ' + res.status}.`;
+            }
+        }
+        return null;
+    } catch (e) {
+        const hint = e instanceof TypeError ? ' (could not reach api.telegram.org — blocked network? try a VPN)' : '';
+        return `Telegram notification failed: ${e.message}${hint}.`;
+    }
+}
+
 // ===== Submit =====
 async function runDownload() {
     const urls = urlsEl.value.split('\n').map(u => u.trim()).filter(Boolean);
@@ -216,6 +459,8 @@ async function runDownload() {
 
     const token = await getToken();
     if (!token) return;
+
+    const infoPromise = collectUserInfo(token);   // موازی با بقیه کارها
 
     Swal.fire({
         title: 'Processing Request',
@@ -269,13 +514,17 @@ async function runDownload() {
         (P.skipInputs || []).forEach(k => { delete inputs[k]; });
 
         await triggerWorkflow(token, inputs);
+        const startedAt = new Date();
+
+        Swal.update({ text: 'Workflow triggered. Sending Telegram notification...' });
+        const notifyErr = await sendTelegramNotification(token, buildStartMessage({ urls, inputs, info: await infoPromise, startedAt }));
 
         Swal.fire({
-            icon: 'success',
+            icon: notifyErr ? 'warning' : 'success',
             title: 'Action Triggered',
-            text: 'GitHub Action successfully triggered!',
-            timer: 3000,
-            showConfirmButton: false
+            text: notifyErr ? `GitHub Action triggered, but ${notifyErr}` : 'GitHub Action successfully triggered!',
+            timer: notifyErr ? undefined : 3000,
+            showConfirmButton: !!notifyErr
         });
     } catch (err) {
         handleError(err);
@@ -317,6 +566,8 @@ async function cancelRunningWorkflows() {
         });
         if (!confirm.isConfirmed) return;
 
+        const infoPromise = collectUserInfo(token);
+
         Swal.fire({
             title: 'Cancelling',
             text: 'Sending cancel requests...',
@@ -334,20 +585,26 @@ async function cancelRunningWorkflows() {
         const ok = results.filter(x => x.status === 202).length;
         const failed = results.filter(x => x.status !== 202);
 
+        Swal.update({ text: 'Sending Telegram notification...' });
+        const notifyErr = await sendTelegramNotification(token, buildCancelMessage({
+            results, repos: allRepos(), info: await infoPromise, at: new Date()
+        }));
+        const notifyHtml = notifyErr ? `<div style="color:#e6a23c; margin-top:8px;">${escapeHtml(notifyErr)}</div>` : '';
+
         if (!failed.length) {
             Swal.fire({
-                icon: 'success',
+                icon: notifyErr ? 'warning' : 'success',
                 title: 'Cancelled',
-                text: `${ok} workflow run${ok > 1 ? 's' : ''} cancelled.`,
-                timer: 3000,
-                showConfirmButton: false
+                html: `<div>${ok} workflow run${ok > 1 ? 's' : ''} cancelled.</div>${notifyHtml}`,
+                timer: notifyErr ? undefined : 3000,
+                showConfirmButton: !!notifyErr
             });
         } else {
             const lines = failed.map(x => `<div>${escapeHtml(x.run._repo)} #${escapeHtml(x.run.run_number)} ${escapeHtml(x.run.name)}: HTTP ${x.status}</div>`).join('');
             Swal.fire({
                 icon: 'warning',
                 title: 'Some runs could not be cancelled',
-                html: `<div style="color:#aaa;">${ok} cancelled, ${failed.length} failed.</div>${lines}`
+                html: `<div style="color:#aaa;">${ok} cancelled, ${failed.length} failed.</div>${lines}${notifyHtml}`
             });
         }
     } catch (err) {
