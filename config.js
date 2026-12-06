@@ -91,5 +91,21 @@ const PANELS = {
         renameInputs: {},
         urlsSeparator: " ",
         fixedInputs: {}
+    },
+
+    // ---- پنل MySite (ph.html) ----
+    ph: {
+        repo: "lamama",
+        workflow: "downloader.yml",
+        githubFolder: "downloadings",
+        trackerFile: true,
+        skipInputs: [],
+        renameInputs: {},
+        urlsSeparator: " ",
+        fixedInputs: {
+            send_to_bale: "true",
+            save_to_github: "false",
+            bale_user_id: COMMON.baleUserId
+        }
     }
 };
