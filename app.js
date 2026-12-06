@@ -166,7 +166,8 @@ async function runDownload() {
             password: password,
             downloading_file: mdFilename,
             send_to_bale: saveToBaleEl.checked ? 'true' : 'false',
-            save_to_github: saveToGithubEl.checked ? 'true' : 'false'
+            save_to_github: saveToGithubEl.checked ? 'true' : 'false',
+            bale_user_id: CONFIG.baleUserId
         });
 
         Swal.fire({
