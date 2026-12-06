@@ -284,8 +284,21 @@
             </div>
         </form>
     </div>
-    <script src="config.js?v=2"></script>
-    <script src="app.js?v=2"></script>
+    <script>
+        // لودر: config.js همیشه تازه گرفته می‌شه و نسخه app.js از APP_VERSION توی config.js میاد
+        (function () {
+            function load(src, onload) {
+                var s = document.createElement('script');
+                s.src = src;
+                s.onload = onload;
+                s.onerror = function () { document.body.insertAdjacentText('afterbegin', 'Failed to load ' + src); };
+                document.body.appendChild(s);
+            }
+            load('config.js?t=' + Date.now(), function () {
+                load('app.js?v=' + APP_VERSION);
+            });
+        })();
+    </script>
 </body>
 
 </html>
