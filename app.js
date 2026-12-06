@@ -1,30 +1,55 @@
+// ===== Which panel is this page? =====
+const PANEL_ID = document.body.dataset.panel;
+const P = PANELS[PANEL_ID];
+if (!P) {
+    document.body.textContent = 'Unknown panel: ' + PANEL_ID + ' (check data-panel on <body> and PANELS in config.js)';
+    throw new Error('Unknown panel: ' + PANEL_ID);
+}
+const API_BASE = `https://api.github.com/repos/${COMMON.owner}/${P.repo}`;
+
 // ===== Elements =====
 const formEl = document.getElementById('downloadForm');
 const urlsEl = formEl.querySelector('textarea[name="urls"]');
 const passwordEl = formEl.querySelector('input[name="password"]');
+const startEl = formEl.querySelector('input[name="start_seconds"]');
+const endEl = formEl.querySelector('input[name="end_seconds"]');
 const githubPageBtnEl = document.getElementById('githubPageBtn');
 
 const LS_TOKEN = 'gh_token';
-const LS_STATE = 'panel_state';
+const LS_STATE = 'panel_state_' + PANEL_ID;
 
-githubPageBtnEl.href = `https://github.com/${CONFIG.owner}/${CONFIG.repo}/`;
+githubPageBtnEl.href = `https://github.com/${COMMON.owner}/${P.repo}/`;
 
-// ===== Remember last urls (replaces download.json) =====
+// فیلدهایی که خودشون مدیریت خاص دارن؛ بقیه فیلدهای دارای name (مثل quality) خودکار به workflow فرستاده می‌شن
+const RESERVED_FIELDS = ['urls', 'password', 'start_seconds', 'end_seconds'];
+
+function extraFields() {
+    return Array.from(formEl.elements).filter(el => el.name && !RESERVED_FIELDS.includes(el.name) && el.type !== 'checkbox' && el.type !== 'submit' && el.type !== 'button');
+}
+
+// ===== Remember last values (replaces the old json file), password is never stored =====
 function loadState() {
     try {
         const st = JSON.parse(localStorage.getItem(LS_STATE) || '{}');
-        urlsEl.value = st.urls || '';
+        Object.keys(st).forEach(name => {
+            const el = formEl.elements[name];
+            if (el && el.name !== 'password') el.value = st[name];
+        });
     } catch (e) { }
 }
 
 function saveState() {
     try {
-        localStorage.setItem(LS_STATE, JSON.stringify({ urls: urlsEl.value }));
+        const st = {};
+        Array.from(formEl.elements).forEach(el => {
+            if (el.name && el.name !== 'password' && el.type !== 'submit' && el.type !== 'button') st[el.name] = el.value;
+        });
+        localStorage.setItem(LS_STATE, JSON.stringify(st));
     } catch (e) { }
 }
 
-urlsEl.addEventListener('input', saveState);
-
+formEl.addEventListener('input', saveState);
+formEl.addEventListener('change', saveState);
 loadState();
 
 // ===== GitHub API helpers =====
@@ -70,15 +95,15 @@ function randomId(len = 8) {
 }
 
 async function uploadFile(token, path, content) {
-    const url = `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/contents/${path}`;
+    const url = `${API_BASE}/contents/${path}`;
 
     // اگه فایل از قبل وجود داشته باشه sha لازمه
     let sha = null;
-    const getRes = await fetch(`${url}?ref=${CONFIG.branch}&_=${Date.now()}`, { headers: ghHeaders(token), cache: 'no-store' });
+    const getRes = await fetch(`${url}?ref=${COMMON.branch}&_=${Date.now()}`, { headers: ghHeaders(token), cache: 'no-store' });
     if (getRes.status === 200) sha = (await getRes.json()).sha;
     else if (getRes.status === 401) throw new Error('401');
 
-    const body = { message: `Upload ${path}`, content: toBase64(content), branch: CONFIG.branch };
+    const body = { message: `Upload ${path}`, content: toBase64(content), branch: COMMON.branch };
     if (sha) body.sha = sha;
 
     for (let attempt = 1; attempt <= 5; attempt++) {
@@ -95,16 +120,14 @@ async function uploadFile(token, path, content) {
 }
 
 async function triggerWorkflow(token, inputs) {
-    const url = `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/actions/workflows/${CONFIG.workflow}/dispatches`;
-    const res = await fetch(url, {
+    const res = await fetch(`${API_BASE}/actions/workflows/${P.workflow}/dispatches`, {
         method: 'POST',
         headers: ghHeaders(token),
-        body: JSON.stringify({ ref: CONFIG.branch, inputs })
+        body: JSON.stringify({ ref: COMMON.branch, inputs })
     });
     if (res.status === 401) throw new Error('401');
     if (res.status !== 204) throw new Error(`Trigger failed (${res.status}): ${await res.text()}`);
 }
-
 
 // ===== Check running workflows =====
 function escapeHtml(s) {
@@ -119,9 +142,9 @@ function formatElapsed(fromIso) {
 }
 
 async function getActiveRuns(token) {
-    const base = CONFIG.checkAllWorkflows
-        ? `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/actions/runs`
-        : `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/actions/workflows/${CONFIG.workflow}/runs`;
+    const base = COMMON.checkAllWorkflows
+        ? `${API_BASE}/actions/runs`
+        : `${API_BASE}/actions/workflows/${P.workflow}/runs`;
 
     const statuses = ['in_progress', 'queued'];
     const results = await Promise.all(statuses.map(async st => {
@@ -146,6 +169,15 @@ function runsToHtml(runs) {
         </div>`).join('');
 }
 
+function handleError(err) {
+    if (err.message === '401') {
+        localStorage.removeItem(LS_TOKEN);
+        Swal.fire({ icon: 'error', title: 'Invalid Token', text: 'Token rejected by GitHub. Try again with a new token.' });
+    } else {
+        Swal.fire({ icon: 'error', title: 'Error', text: err.message });
+    }
+}
+
 // ===== Submit =====
 async function runDownload() {
     const urls = urlsEl.value.split('\n').map(u => u.trim()).filter(Boolean);
@@ -153,9 +185,23 @@ async function runDownload() {
         Swal.fire({ icon: 'warning', title: 'No URLs', text: 'Please enter at least one URL.' });
         return;
     }
-    const password = passwordEl.value;
 
-    let token = await getToken();
+    // start/end seconds -> download_section (فقط اگه این فیلدها توی صفحه باشن)
+    const inputs = {};
+    if (startEl && endEl) {
+        const s = startEl.value.trim(), e = endEl.value.trim();
+        if ((s === '') !== (e === '')) {
+            Swal.fire({ icon: 'warning', title: 'Incomplete Time Range', text: 'Fill both Start and End seconds, or leave both empty.' });
+            return;
+        }
+        if (s !== '' && Number(s) >= Number(e)) {
+            Swal.fire({ icon: 'warning', title: 'Invalid Time Range', text: 'End seconds must be greater than Start seconds.' });
+            return;
+        }
+        inputs.download_section = s !== '' ? `${s}-${e}` : '';
+    }
+
+    const token = await getToken();
     if (!token) return;
 
     Swal.fire({
@@ -181,20 +227,21 @@ async function runDownload() {
 
         Swal.update({ text: 'Uploading tracker file and triggering workflow...' });
 
-        const id = randomId();
-        const mdFilename = `downloading_${id}.md`;
-        const mdContent = urls.map(u => `"${u}","${id}"`).join('\n') + '\n';
+        inputs.urls = urls.join(' ');
+        inputs.password = passwordEl ? passwordEl.value : '';
+        extraFields().forEach(el => { inputs[el.name] = el.value; });
 
-        await uploadFile(token, `${CONFIG.githubFolder}/${mdFilename}`, mdContent);
+        if (P.trackerFile) {
+            const id = randomId();
+            const mdFilename = `downloading_${id}.md`;
+            const mdContent = urls.map(u => `"${u}","${id}"`).join('\n') + '\n';
+            await uploadFile(token, `${P.githubFolder}/${mdFilename}`, mdContent);
+            inputs.downloading_file = mdFilename;
+        }
 
-        await triggerWorkflow(token, {
-            urls: urls.join(' '),
-            password: password,
-            downloading_file: mdFilename,
-            send_to_bale: 'true',
-            save_to_github: 'false',
-            bale_user_id: CONFIG.baleUserId
-        });
+        Object.assign(inputs, P.fixedInputs || {});
+
+        await triggerWorkflow(token, inputs);
 
         Swal.fire({
             icon: 'success',
@@ -208,14 +255,10 @@ async function runDownload() {
     }
 }
 
-function handleError(err) {
-    if (err.message === '401') {
-        localStorage.removeItem(LS_TOKEN);
-        Swal.fire({ icon: 'error', title: 'Invalid Token', text: 'Token rejected by GitHub. Try again with a new token.' });
-    } else {
-        Swal.fire({ icon: 'error', title: 'Error', text: err.message });
-    }
-}
+formEl.addEventListener('submit', e => {
+    e.preventDefault();
+    runDownload();
+});
 
 // ===== Cancel all running / queued workflows =====
 async function cancelRunningWorkflows() {
@@ -255,10 +298,7 @@ async function cancelRunningWorkflows() {
         });
 
         const results = await Promise.all(runs.map(async r => {
-            const res = await fetch(
-                `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/actions/runs/${r.id}/cancel`,
-                { method: 'POST', headers: ghHeaders(token) }
-            );
+            const res = await fetch(`${API_BASE}/actions/runs/${r.id}/cancel`, { method: 'POST', headers: ghHeaders(token) });
             return { run: r, status: res.status };
         }));
 
@@ -289,8 +329,3 @@ async function cancelRunningWorkflows() {
 }
 
 document.getElementById('cancelBtn').addEventListener('click', cancelRunningWorkflows);
-
-formEl.addEventListener('submit', e => {
-    e.preventDefault();
-    runDownload();
-});
