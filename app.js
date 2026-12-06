@@ -141,24 +141,29 @@ function formatElapsed(fromIso) {
     return (h ? h + 'h ' : '') + (m ? m + 'm ' : '') + s + 's';
 }
 
-async function getActiveRuns(token) {
-    const base = COMMON.checkAllWorkflows
-        ? `${API_BASE}/actions/runs`
-        : `${API_BASE}/actions/workflows/${P.workflow}/runs`;
+// همه ریپوهایی که توی PANELS (config.js) تعریف شدن، بدون تکرار
+function allRepos() {
+    return [...new Set(Object.values(PANELS).map(p => p.repo))];
+}
 
+// اجراهای در حال اجرا / توی صف همه workflowها توی همه ریپوها
+async function getActiveRuns(token) {
     const statuses = ['in_progress', 'queued'];
-    const results = await Promise.all(statuses.map(async st => {
-        const res = await fetch(`${base}?status=${st}&per_page=10&_=${Date.now()}`, { headers: ghHeaders(token), cache: 'no-store' });
+    const jobs = [];
+    allRepos().forEach(repo => statuses.forEach(st => jobs.push({ repo, st })));
+
+    const results = await Promise.all(jobs.map(async ({ repo, st }) => {
+        const url = `https://api.github.com/repos/${COMMON.owner}/${repo}/actions/runs?status=${st}&per_page=10&_=${Date.now()}`;
+        const res = await fetch(url, { headers: ghHeaders(token), cache: 'no-store' });
         if (res.status === 401) throw new Error('401');
         if (!res.ok) {
             const body = await res.json().catch(() => ({}));
-            const target = `${COMMON.owner}/${P.repo}` + (COMMON.checkAllWorkflows ? '' : ` (${P.workflow})`);
             const hint = res.status === 404
-                ? ' Not found: check that this repo and workflow file name are correct (config.js), that the workflow file is on the default branch, and that the token can access this repo.'
+                ? ' Not found: check the repo name in config.js and that the token can access this repo.'
                 : '';
-            throw new Error(`Could not check running workflows for ${target}: HTTP ${res.status} ${body.message || ''}.${hint}`);
+            throw new Error(`Could not check running workflows for ${COMMON.owner}/${repo}: HTTP ${res.status} ${body.message || ''}.${hint}`);
         }
-        return (await res.json()).workflow_runs || [];
+        return ((await res.json()).workflow_runs || []).map(r => ({ ...r, _repo: repo }));
     }));
     return results.flat();
 }
@@ -167,6 +172,7 @@ function runsToHtml(runs) {
     return runs.slice(0, 5).map(r => `
         <div style="text-align:left; margin:10px 0; padding:10px; border:1px solid #333; border-radius:8px; background:#121212; font-size:14px;">
             <div><b>${escapeHtml(r.display_title || r.name)}</b> <span style="color:#777;">#${escapeHtml(r.run_number)}</span></div>
+            <div>Repo: ${escapeHtml(r._repo)}</div>
             <div>Workflow: ${escapeHtml(r.name)}</div>
             <div>Status: <b>${escapeHtml(r.status)}</b></div>
             <div>Triggered by: ${escapeHtml(r.triggering_actor?.login || r.actor?.login || '-')} (${escapeHtml(r.event)})</div>
@@ -213,7 +219,7 @@ async function runDownload() {
 
     Swal.fire({
         title: 'Processing Request',
-        text: 'Checking running workflows...',
+        text: 'Checking running workflows in all repos...',
         allowOutsideClick: false,
         didOpen: () => { Swal.showLoading(); }
     });
@@ -288,7 +294,7 @@ async function cancelRunningWorkflows() {
 
     Swal.fire({
         title: 'Checking',
-        text: 'Checking running workflows...',
+        text: 'Checking running workflows in all repos...',
         allowOutsideClick: false,
         didOpen: () => { Swal.showLoading(); }
     });
@@ -319,7 +325,7 @@ async function cancelRunningWorkflows() {
         });
 
         const results = await Promise.all(runs.map(async r => {
-            const res = await fetch(`${API_BASE}/actions/runs/${r.id}/cancel`, { method: 'POST', headers: ghHeaders(token) });
+            const res = await fetch(`https://api.github.com/repos/${COMMON.owner}/${r._repo}/actions/runs/${r.id}/cancel`, { method: 'POST', headers: ghHeaders(token) });
             return { run: r, status: res.status };
         }));
 
@@ -337,7 +343,7 @@ async function cancelRunningWorkflows() {
                 showConfirmButton: false
             });
         } else {
-            const lines = failed.map(x => `<div>#${escapeHtml(x.run.run_number)} ${escapeHtml(x.run.name)}: HTTP ${x.status}</div>`).join('');
+            const lines = failed.map(x => `<div>${escapeHtml(x.run._repo)} #${escapeHtml(x.run.run_number)} ${escapeHtml(x.run.name)}: HTTP ${x.status}</div>`).join('');
             Swal.fire({
                 icon: 'warning',
                 title: 'Some runs could not be cancelled',
