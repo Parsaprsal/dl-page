@@ -27,8 +27,8 @@ const PANELS = {
 
     // ---- پنل یوتیوب (youtube.html) ---- ریپو و اسم workflow رو خودت پر کن
     yt: {
-        repo: "YOUR_YOUTUBE_REPO",
-        workflow: "YOUR_YOUTUBE_WORKFLOW.yml",
+        repo: "youtube-downloader",
+        workflow: "aa.yml",
         githubFolder: "downloadings",
         trackerFile: true,
         fixedInputs: {
