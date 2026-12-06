@@ -234,7 +234,7 @@ async function runDownload() {
 
         Swal.update({ text: 'Uploading tracker file and triggering workflow...' });
 
-        inputs.urls = urls.join(' ');
+        inputs.urls = urls.join(P.urlsSeparator ?? ' ');
         inputs.password = passwordEl ? passwordEl.value : '';
         extraFields().forEach(el => { inputs[el.name] = el.value; });
 
@@ -247,6 +247,11 @@ async function runDownload() {
         }
 
         Object.assign(inputs, P.fixedInputs || {});
+
+        // تغییر اسم ورودی‌ها برای workflowهایی که اسم دیگه‌ای دارن (renameInputs توی config.js)
+        Object.entries(P.renameInputs || {}).forEach(([from, to]) => {
+            if (from in inputs) { inputs[to] = inputs[from]; delete inputs[from]; }
+        });
 
         // ورودی‌هایی که workflow این پنل نداره (از skipInputs توی config.js) حذف می‌شن
         (P.skipInputs || []).forEach(k => { delete inputs[k]; });

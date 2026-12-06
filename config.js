@@ -1,5 +1,5 @@
 // نسخه app.js: هر بار app.js رو عوض کردی این عدد رو بالا ببر (فقط همین‌جا، به HTMLها دست نزن)
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 
 // ======================= تنظیمات مشترک بین همه پنل‌ها =======================
 // (توکن اینجا نیست! توکن فقط توی مرورگر خودت ذخیره می‌شه)
@@ -20,7 +20,9 @@ const PANELS = {
         workflow: "gdrive-downloader.yml",
         githubFolder: "downloadings",   // پوشه‌ای که فایل downloading_xxxx.md توش ساخته می‌شه
         trackerFile: true,              // false = فایل md ساخته نشه و ورودی downloading_file هم فرستاده نشه
-        skipInputs: [],                 // اسم ورودی‌هایی که workflow نداره و نباید فرستاده بشن (مثلاً ["urls"])
+        skipInputs: [],                 // اسم ورودی‌هایی که workflow نداره و نباید فرستاده بشن
+        renameInputs: {},               // تغییر اسم ورودی، مثلاً { urls: "video_urls" }
+        urlsSeparator: " ",             // جداکننده لینک‌ها توی ورودی (مثلاً " " یا "\n" یا ",")
         // ورودی‌های ثابتی که همیشه به workflow فرستاده می‌شن (هر کدوم که workflow نداره پاکش کن)
         fixedInputs: {
             send_to_bale: "true",
@@ -35,7 +37,9 @@ const PANELS = {
         workflow: "aa.yml",
         githubFolder: "downloadings",
         trackerFile: true,
-        skipInputs: ["urls"],           // workflow یوتیوب ورودی urls نداره (لینک‌ها از فایل md خونده می‌شن)
+        skipInputs: [],
+        renameInputs: { urls: "video_urls" },   // workflow یوتیوب اسم ورودی لینک‌ها رو video_urls گذاشته
+        urlsSeparator: " ",
         fixedInputs: {
             send_to_bale: "true",
             save_to_github: "false",
