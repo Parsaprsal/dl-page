@@ -150,7 +150,14 @@ async function getActiveRuns(token) {
     const results = await Promise.all(statuses.map(async st => {
         const res = await fetch(`${base}?status=${st}&per_page=10&_=${Date.now()}`, { headers: ghHeaders(token), cache: 'no-store' });
         if (res.status === 401) throw new Error('401');
-        if (!res.ok) throw new Error(`Could not check running workflows (${res.status}): ${await res.text()}`);
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            const target = `${COMMON.owner}/${P.repo}` + (COMMON.checkAllWorkflows ? '' : ` (${P.workflow})`);
+            const hint = res.status === 404
+                ? ' Not found: check that this repo and workflow file name are correct (config.js), that the workflow file is on the default branch, and that the token can access this repo.'
+                : '';
+            throw new Error(`Could not check running workflows for ${target}: HTTP ${res.status} ${body.message || ''}.${hint}`);
+        }
         return (await res.json()).workflow_runs || [];
     }));
     return results.flat();
@@ -240,6 +247,9 @@ async function runDownload() {
         }
 
         Object.assign(inputs, P.fixedInputs || {});
+
+        // ورودی‌هایی که workflow این پنل نداره (از skipInputs توی config.js) حذف می‌شن
+        (P.skipInputs || []).forEach(k => { delete inputs[k]; });
 
         await triggerWorkflow(token, inputs);
 

@@ -1,4 +1,6 @@
-const APP_VERSION = 3;
+// نسخه app.js: هر بار app.js رو عوض کردی این عدد رو بالا ببر (فقط همین‌جا، به HTMLها دست نزن)
+const APP_VERSION = 4;
+
 // ======================= تنظیمات مشترک بین همه پنل‌ها =======================
 // (توکن اینجا نیست! توکن فقط توی مرورگر خودت ذخیره می‌شه)
 const COMMON = {
@@ -12,12 +14,13 @@ const COMMON = {
 // اسم هر پنل باید با data-panel توی <body> فایل HTML اون پنل یکی باشه
 const PANELS = {
 
-    // ---- پنل گوگل درایو (index.html) ----
+    // ---- پنل گوگل درایو (gd.html) ----
     gd: {
         repo: "gd-downloader",
         workflow: "gdrive-downloader.yml",
         githubFolder: "downloadings",   // پوشه‌ای که فایل downloading_xxxx.md توش ساخته می‌شه
         trackerFile: true,              // false = فایل md ساخته نشه و ورودی downloading_file هم فرستاده نشه
+        skipInputs: [],                 // اسم ورودی‌هایی که workflow نداره و نباید فرستاده بشن (مثلاً ["urls"])
         // ورودی‌های ثابتی که همیشه به workflow فرستاده می‌شن (هر کدوم که workflow نداره پاکش کن)
         fixedInputs: {
             send_to_bale: "true",
@@ -26,12 +29,13 @@ const PANELS = {
         }
     },
 
-    // ---- پنل یوتیوب (youtube.html) ---- ریپو و اسم workflow رو خودت پر کن
+    // ---- پنل یوتیوب (youtube.html) ----
     yt: {
         repo: "youtube-downloader",
         workflow: "aa.yml",
         githubFolder: "downloadings",
         trackerFile: true,
+        skipInputs: ["urls"],           // workflow یوتیوب ورودی urls نداره (لینک‌ها از فایل md خونده می‌شن)
         fixedInputs: {
             send_to_bale: "true",
             save_to_github: "false",
