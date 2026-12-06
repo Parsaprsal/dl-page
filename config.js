@@ -13,7 +13,7 @@ const COMMON = {
     //   { "bot_token": "123456789:AAF...", "chat_id": -1004486372220 }
     notify: {
         enabled: true,
-        repo: "YOUR_PRIVATE_REPO",   // ← اسم ریپوی پرایوتی که فایل توش هست
+        repo: "telegram-downloader",   // ← اسم ریپوی پرایوتی که فایل توش هست
         path: "telegram.json",       // ← مسیر فایل توی اون ریپو
         branch: "",                  // خالی = برنچ پیش‌فرض ریپو
         includeIp: true,             // IP کاربر توی پیام (از ipify / ipapi.co گرفته می‌شه)
