@@ -1,5 +1,5 @@
 // نسخه app.js: هر بار app.js رو عوض کردی این عدد رو بالا ببر (فقط همین‌جا، به HTMLها دست نزن)
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 
 // ======================= تنظیمات مشترک بین همه پنل‌ها =======================
 // (توکن اینجا نیست! توکن فقط توی مرورگر خودت ذخیره می‌شه)
@@ -13,11 +13,11 @@ const COMMON = {
     //   { "bot_token": "123456789:AAF...", "chat_id": -1004486372220 }
     notify: {
         enabled: true,
-        repo: "telegram-downloader",   // ← اسم ریپوی پرایوتی که فایل توش هست
+        repo: "YOUR_PRIVATE_REPO",   // ← اسم ریپوی پرایوتی که فایل توش هست
         path: "telegram.json",       // ← مسیر فایل توی اون ریپو
         branch: "",                  // خالی = برنچ پیش‌فرض ریپو
-        includeIp: true,             // IP و موقعیت تقریبی کاربر (از ipapi.co / ipify گرفته می‌شه)
-        includePassword: false       // false = رمز زیپ توی پیام فقط به‌صورت «تنظیم شده (N کاراکتر)» میاد
+        includeIp: true,             // IP کاربر توی پیام (از ipify / ipapi.co گرفته می‌شه)
+        includePassword: false       // false = توی پیام فقط «🔒 رمز دارد» میاد، نه خود رمز
     }
 };
 // چک «در حال اجرا» و دکمه Cancel روی همه ریپوهای تعریف‌شده توی PANELS (پایین) و همه workflowهاشون کار می‌کنه.

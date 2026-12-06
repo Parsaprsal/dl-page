@@ -206,158 +206,124 @@ async function fetchJsonWithTimeout(url, ms = 4000) {
     }
 }
 
-// اطلاعات کاربر: اکانت گیتهاب صاحب توکن + مشخصات مرورگر/دستگاه + (اختیاری) IP و موقعیت تقریبی
+// اطلاعات کاربر برای پیام: اکانت گیتهاب صاحب توکن + IP (اختیاری) + سیستم‌عامل
 async function collectUserInfo(token) {
     const n = COMMON.notify || {};
-    const info = { github: null, githubError: null, browser: {}, ip: null };
+    const info = { login: null, ip: null, platform: '' };
+
+    try {
+        info.platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    } catch (e) { }
 
     const ghPromise = (async () => {
         try {
             const res = await fetch('https://api.github.com/user', { headers: ghHeaders(token), cache: 'no-store' });
-            if (res.ok) info.github = await res.json();
-            else info.githubError = res.status;
+            if (res.ok) info.login = (await res.json()).login;
         } catch (e) { }
     })();
 
     const ipPromise = (async () => {
         if (!n.includeIp) return;
-        const geo = await fetchJsonWithTimeout('https://ipapi.co/json/');
-        if (geo && geo.ip) {
-            info.ip = { ip: geo.ip, city: geo.city, region: geo.region, country: geo.country_name, isp: geo.org, timezone: geo.timezone };
-            return;
-        }
         const plain = await fetchJsonWithTimeout('https://api.ipify.org?format=json');
-        if (plain && plain.ip) info.ip = { ip: plain.ip };
+        if (plain && plain.ip) { info.ip = plain.ip; return; }
+        const geo = await fetchJsonWithTimeout('https://ipapi.co/json/');
+        if (geo && geo.ip) info.ip = geo.ip;
     })();
-
-    try {
-        const conn = navigator.connection || {};
-        info.browser = {
-            userAgent: navigator.userAgent,
-            platform: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform,
-            language: (navigator.languages && navigator.languages.join(', ')) || navigator.language,
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            screen: `${screen.width}x${screen.height} @${window.devicePixelRatio}x`,
-            viewport: `${window.innerWidth}x${window.innerHeight}`,
-            cpuCores: navigator.hardwareConcurrency,
-            memoryGB: navigator.deviceMemory,
-            touchPoints: navigator.maxTouchPoints,
-            network: conn.effectiveType ? `${conn.effectiveType}${conn.downlink ? ' ~' + conn.downlink + 'Mbps' : ''}` : undefined,
-            referrer: document.referrer || '-',
-            page: location.href
-        };
-    } catch (e) { }
 
     await Promise.all([ghPromise, ipPromise]);
     return info;
-}
-
-const SEP = '━━━━━━━━━━━━━━━━━━';
-
-function addLine(lines, label, value) {
-    if (value === undefined || value === null || value === '') return;
-    lines.push(`  • ${label}: ${value}`);
-}
-
-function userBlock(info) {
-    const lines = ['👤 اطلاعات کاربر'];
-    const g = info && info.github;
-    if (g) {
-        addLine(lines, 'GitHub', g.login + (g.name ? ` (${g.name})` : ''));
-        addLine(lines, 'GitHub ID', g.id);
-        addLine(lines, 'ایمیل عمومی', g.email);
-        addLine(lines, 'پروفایل', g.html_url);
-    } else {
-        addLine(lines, 'GitHub', 'نامشخص' + (info && info.githubError ? ` (HTTP ${info.githubError})` : ''));
-    }
-    const ip = info && info.ip;
-    if (ip) {
-        addLine(lines, 'IP', ip.ip);
-        addLine(lines, 'موقعیت تقریبی', [ip.city, ip.region, ip.country].filter(Boolean).join(', '));
-        addLine(lines, 'ISP', ip.isp);
-    }
-    const b = (info && info.browser) || {};
-    addLine(lines, 'سیستم‌عامل/پلتفرم', b.platform);
-    addLine(lines, 'مرورگر (User-Agent)', b.userAgent);
-    addLine(lines, 'زبان', b.language);
-    addLine(lines, 'منطقه زمانی', b.timezone);
-    addLine(lines, 'صفحه نمایش', b.screen);
-    addLine(lines, 'اندازه پنجره', b.viewport);
-    addLine(lines, 'هسته CPU', b.cpuCores);
-    addLine(lines, 'RAM تقریبی (GB)', b.memoryGB);
-    addLine(lines, 'نقاط لمسی', b.touchPoints);
-    addLine(lines, 'شبکه', b.network);
-    addLine(lines, 'Referrer', b.referrer);
-    addLine(lines, 'صفحه پنل', b.page);
-    return lines.join('\n');
 }
 
 function panelTitle() {
     return `${PANEL_ID.toUpperCase()}${P.label ? ' (' + P.label + ')' : ''}`;
 }
 
-function timeBlock(date) {
-    return `🕒 زمان: ${date.toLocaleString()} (محلی)\n🌐 UTC: ${date.toISOString()}`;
+const pad2 = x => String(x).padStart(2, '0');
+
+function timeLine(d) {
+    const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    const day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    return `🕒 ${time} — ${day}`;
+}
+
+function userLine(info) {
+    const parts = [
+        (info && info.login) || 'کاربر نامشخص',
+        info && info.ip ? `IP: ${info.ip}` : '',
+        info && info.platform ? info.platform : ''
+    ].filter(Boolean);
+    return `👤 ${parts.join(' · ')}`;
+}
+
+function elapsedFa(fromIso) {
+    if (!fromIso) return '';
+    const sec = Math.max(0, Math.floor((Date.now() - new Date(fromIso).getTime()) / 1000));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const parts = [];
+    if (h) parts.push(`${h} ساعت`);
+    if (m) parts.push(`${m} دقیقه`);
+    if (s || !parts.length) parts.push(`${s} ثانیه`);
+    return parts.join(' و ');
+}
+
+// ورودی‌های مهم که توی پیام شروع نشون داده می‌شن (بقیه ورودی‌های فنی نمایش داده نمی‌شن)
+const INPUT_LABELS = {
+    quality: ['⚙️', 'کیفیت'],
+    download_section: ['✂️', 'بازه زمانی'],
+    file_filter: ['🔍', 'فیلتر فایل‌ها'],
+    mode: ['📦', 'حالت']
+};
+const HIDDEN_INPUTS = ['downloading_file', 'send_to_bale', 'save_to_github', 'bale_user_id', 'password'];
+
+function importantInputLines(inputs, urlsKey) {
+    const n = COMMON.notify || {};
+    const lines = [];
+    Object.entries(inputs).forEach(([k, v]) => {
+        if (k === urlsKey || HIDDEN_INPUTS.includes(k)) return;
+        const val = String(v ?? '').trim();
+        if (!val) return;
+        const [icon, label] = INPUT_LABELS[k] || ['⚙️', k];
+        let shown = val;
+        if (k === 'download_section' && /^\d+-\d+$/.test(val)) {
+            const [from, to] = val.split('-');
+            shown = `ثانیه ${from} تا ${to}`;
+        }
+        lines.push(`${icon} ${label}: ${shown}`);
+    });
+    const pw = String(inputs.password || '');
+    if (pw) lines.push(n.includePassword ? `🔒 رمز: ${pw}` : '🔒 رمز دارد');
+    return lines;
 }
 
 function buildStartMessage({ urls, inputs, info, startedAt }) {
-    const n = COMMON.notify || {};
     const urlsKey = (P.renameInputs && P.renameInputs.urls) || 'urls';
-    const lines = [];
-    lines.push(`🚀 شروع عملیات دانلود — ${panelTitle()}`);
-    lines.push(SEP);
-    lines.push(`🧩 پنل: ${panelTitle()}`);
-    lines.push(`📦 ریپو: ${COMMON.owner}/${P.repo}`);
-    lines.push(`⚙️ Workflow: ${P.workflow}`);
-    lines.push(`🌿 Branch: ${COMMON.branch}`);
-    lines.push(`🔎 اجراها: https://github.com/${COMMON.owner}/${P.repo}/actions/workflows/${P.workflow}`);
-    lines.push(SEP);
-    lines.push(`🔗 لینک‌ها (${urls.length} مورد):`);
-    urls.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
-    lines.push(SEP);
-    lines.push('🔧 ورودی‌های ارسال‌شده به workflow:');
-    Object.entries(inputs).forEach(([k, v]) => {
-        if (k === urlsKey) return;
-        if (k === 'password') {
-            const pw = String(v || '');
-            addLine(lines, k, !pw ? '(خالی)' : (n.includePassword ? pw : `🔒 تنظیم شده (${pw.length} کاراکتر)`));
-            return;
-        }
-        addLine(lines, k, v === '' ? '(خالی)' : v);
-    });
-    lines.push(SEP);
-    lines.push(userBlock(info));
-    lines.push(SEP);
-    lines.push(timeBlock(startedAt));
+    const lines = [`🚀 شروع دانلود — ${panelTitle()}`, ''];
+    if (urls.length === 1) {
+        lines.push('🔗 لینک (1):', urls[0]);
+    } else {
+        lines.push(`🔗 لینک‌ها (${urls.length}):`);
+        urls.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
+    }
+    lines.push('');
+    const extra = importantInputLines(inputs, urlsKey);
+    if (extra.length) lines.push(...extra);
+    lines.push(`📦 ${P.repo} · ${P.workflow}`);
+    lines.push(`🔎 https://github.com/${COMMON.owner}/${P.repo}/actions/workflows/${P.workflow}`);
+    lines.push('', userLine(info), timeLine(startedAt));
     return lines.join('\n');
 }
 
-function buildCancelMessage({ results, repos, info, at }) {
-    const ok = results.filter(x => x.status === 202).length;
-    const lines = [];
-    lines.push(`🛑 لغو عملیات — درخواست از پنل ${panelTitle()}`);
-    lines.push(SEP);
-    lines.push(`🧩 دکمه Cancel از صفحه: ${panelTitle()}`);
-    lines.push(`📦 ریپوهای بررسی‌شده: ${repos.join(', ')}`);
-    lines.push(`📊 نتیجه: ${ok} از ${results.length} اجرا با موفقیت درخواست لغو شد`);
-    lines.push(SEP);
+function buildCancelMessage({ results, info, at }) {
+    const lines = [`🛑 لغو دانلود — از پنل ${panelTitle()}`, ''];
     results.forEach((x, i) => {
         const r = x.run;
+        const ran = elapsedFa(r.run_started_at || r.created_at);
+        const state = x.status === 202 ? '✅ لغو شد' : `❌ لغو نشد (HTTP ${x.status})`;
         lines.push(`${i + 1}) ${r._repo} · ${r.name} #${r.run_number}`);
-        addLine(lines, 'عنوان', r.display_title);
-        addLine(lines, 'وضعیت قبل از لغو', r.status);
-        addLine(lines, 'شروع‌کننده', (r.triggering_actor && r.triggering_actor.login) || (r.actor && r.actor.login));
-        addLine(lines, 'رویداد', r.event);
-        addLine(lines, 'Branch', r.head_branch);
-        addLine(lines, 'شروع', r.run_started_at ? new Date(r.run_started_at).toLocaleString() : (r.created_at ? new Date(r.created_at).toLocaleString() : ''));
-        addLine(lines, 'مدت اجرا تا لغو', formatElapsed(r.run_started_at || r.created_at));
-        addLine(lines, 'درخواست لغو', x.status === 202 ? '✅ ثبت شد (202)' : `❌ ناموفق (HTTP ${x.status})`);
-        addLine(lines, 'لینک', r.html_url);
+        lines.push(`   ${ran ? `⏱ ${ran} اجرا شده بود · ` : ''}${state}`);
+        lines.push(`   🔗 ${r.html_url}`);
     });
-    lines.push(SEP);
-    lines.push(userBlock(info));
-    lines.push(SEP);
-    lines.push(timeBlock(at));
+    lines.push('', userLine(info), timeLine(at));
     return lines.join('\n');
 }
 
@@ -587,7 +553,7 @@ async function cancelRunningWorkflows() {
 
         Swal.update({ text: 'Sending Telegram notification...' });
         const notifyErr = await sendTelegramNotification(token, buildCancelMessage({
-            results, repos: allRepos(), info: await infoPromise, at: new Date()
+            results, info: await infoPromise, at: new Date()
         }));
         const notifyHtml = notifyErr ? `<div style="color:#e6a23c; margin-top:8px;">${escapeHtml(notifyErr)}</div>` : '';
 
