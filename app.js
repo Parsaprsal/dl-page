@@ -2,9 +2,6 @@
 const formEl = document.getElementById('downloadForm');
 const urlsEl = formEl.querySelector('textarea[name="urls"]');
 const passwordEl = formEl.querySelector('input[name="password"]');
-const saveToBaleEl = document.getElementById('saveToBale');
-const saveToGithubEl = document.getElementById('saveToGithub');
-const downloadBtnEl = document.getElementById('downloadBtn');
 const githubPageBtnEl = document.getElementById('githubPageBtn');
 
 const LS_TOKEN = 'gh_token';
@@ -12,41 +9,23 @@ const LS_STATE = 'panel_state';
 
 githubPageBtnEl.href = `https://github.com/${CONFIG.owner}/${CONFIG.repo}/`;
 
-// ===== Remember last urls + toggles (replaces download.json) =====
+// ===== Remember last urls (replaces download.json) =====
 function loadState() {
     try {
         const st = JSON.parse(localStorage.getItem(LS_STATE) || '{}');
         urlsEl.value = st.urls || '';
-        saveToBaleEl.checked = !!st.send_to_bale;
-        saveToGithubEl.checked = !!st.save_to_github;
     } catch (e) { }
 }
 
 function saveState() {
     try {
-        localStorage.setItem(LS_STATE, JSON.stringify({
-            urls: urlsEl.value,
-            send_to_bale: saveToBaleEl.checked,
-            save_to_github: saveToGithubEl.checked
-        }));
+        localStorage.setItem(LS_STATE, JSON.stringify({ urls: urlsEl.value }));
     } catch (e) { }
 }
 
-// ===== Require at least one destination (Bale/Github) before allowing Download =====
-function hasDestinationSelected() {
-    return saveToBaleEl.checked || saveToGithubEl.checked;
-}
-
-function updateDownloadButtonState() {
-    downloadBtnEl.disabled = !hasDestinationSelected();
-}
-
-saveToBaleEl.addEventListener('change', () => { updateDownloadButtonState(); saveState(); });
-saveToGithubEl.addEventListener('change', () => { updateDownloadButtonState(); saveState(); });
 urlsEl.addEventListener('input', saveState);
 
 loadState();
-updateDownloadButtonState();
 
 // ===== GitHub API helpers =====
 async function getToken(forcePrompt = false) {
@@ -128,15 +107,6 @@ async function triggerWorkflow(token, inputs) {
 
 // ===== Submit =====
 async function runDownload() {
-    if (!hasDestinationSelected()) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Select a Destination',
-            text: 'Please enable at least one of "Save to Bale" or "Save to Github" before downloading.'
-        });
-        return;
-    }
-
     const urls = urlsEl.value.split('\n').map(u => u.trim()).filter(Boolean);
     if (!urls.length) {
         Swal.fire({ icon: 'warning', title: 'No URLs', text: 'Please enter at least one URL.' });
@@ -165,8 +135,8 @@ async function runDownload() {
             urls: urls.join(' '),
             password: password,
             downloading_file: mdFilename,
-            send_to_bale: saveToBaleEl.checked ? 'true' : 'false',
-            save_to_github: saveToGithubEl.checked ? 'true' : 'false',
+            send_to_bale: 'true',
+            save_to_github: 'false',
             bale_user_id: CONFIG.baleUserId
         });
 
