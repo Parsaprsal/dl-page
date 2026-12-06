@@ -1,5 +1,5 @@
 // نسخه app.js: هر بار app.js رو عوض کردی این عدد رو بالا ببر (فقط همین‌جا، به HTMLها دست نزن)
-const APP_VERSION = 7;
+const APP_VERSION = 6;
 
 // ======================= تنظیمات مشترک بین همه پنل‌ها =======================
 // (توکن اینجا نیست! توکن فقط توی مرورگر خودت ذخیره می‌شه)
@@ -51,7 +51,7 @@ const PANELS = {
     // ---- پنل تلگرام (tg.html) ---- اسم فایل workflow رو چک کن
     tg: {
         repo: "telegram-downloader",
-        workflow: "send-to-telegram.yml",
+        workflow: "telegram-downloader.yml",
         githubFolder: "downloadings",
         trackerFile: true,
         skipInputs: [],
@@ -79,5 +79,17 @@ const PANELS = {
             save_to_github: "false",
             bale_user_id: COMMON.baleUserId
         }
+    },
+
+    // ---- پنل لینک مستقیم (url.html) ---- workflow این پنل ورودی‌های bale/github نداره
+    url: {
+        repo: "telegram-downloader",
+        workflow: "main-a.yml",
+        githubFolder: "downloadings",
+        trackerFile: true,
+        skipInputs: [],
+        renameInputs: {},
+        urlsSeparator: " ",
+        fixedInputs: {}
     }
 };
