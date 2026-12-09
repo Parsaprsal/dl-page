@@ -66,7 +66,7 @@ const PANELS = {
     tg: {
         label: "Telegram",
         repo: "telegram-downloader",
-        workflow: "telegram-downloader.yml",
+        workflow: "send-to-telegram.yml",
         githubFolder: "downloadings",
         trackerFile: true,
         skipInputs: [],
