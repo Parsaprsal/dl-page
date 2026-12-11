@@ -26,6 +26,9 @@ const RESERVED_FIELDS = ['urls', 'password', 'start_seconds', 'end_seconds'];
 function extraFields() {
     return Array.from(formEl.elements).filter(el => el.name && !RESERVED_FIELDS.includes(el.name) && el.type !== 'checkbox' && el.type !== 'submit' && el.type !== 'button');
 }
+function checkboxFields() {
+    return Array.from(formEl.elements).filter(el => el.name && el.type === 'checkbox');
+}
 
 // ===== Remember last values (replaces the old json file), password is never stored =====
 function loadState() {
@@ -33,7 +36,9 @@ function loadState() {
         const st = JSON.parse(localStorage.getItem(LS_STATE) || '{}');
         Object.keys(st).forEach(name => {
             const el = formEl.elements[name];
-            if (el && el.name !== 'password') el.value = st[name];
+            if (!el || el.name === 'password') return;
+            if (el.type === 'checkbox') el.checked = !!st[name];
+            else el.value = st[name];
         });
     } catch (e) { }
 }
@@ -42,7 +47,8 @@ function saveState() {
     try {
         const st = {};
         Array.from(formEl.elements).forEach(el => {
-            if (el.name && el.name !== 'password' && el.type !== 'submit' && el.type !== 'button') st[el.name] = el.value;
+            if (!el.name || el.name === 'password' || el.type === 'submit' || el.type === 'button') return;
+            st[el.name] = el.type === 'checkbox' ? el.checked : el.value;
         });
         localStorage.setItem(LS_STATE, JSON.stringify(st));
     } catch (e) { }
@@ -271,7 +277,9 @@ const INPUT_LABELS = {
     quality: ['⚙️', 'کیفیت'],
     download_section: ['✂️', 'بازه زمانی'],
     file_filter: ['🔍', 'فیلتر فایل‌ها'],
-    mode: ['📦', 'حالت']
+    mode: ['📦', 'حالت'],
+    free_disk_space: ['🧹', 'آزادسازی فضای دیسک'],
+    
 };
 const HIDDEN_INPUTS = ['downloading_file', 'send_to_bale', 'save_to_github', 'bale_user_id', 'password'];
 
@@ -282,6 +290,8 @@ function importantInputLines(inputs, urlsKey) {
         if (k === urlsKey || HIDDEN_INPUTS.includes(k)) return;
         const val = String(v ?? '').trim();
         if (!val) return;
+        if (val === 'false') return;
+        if (val === 'true') { lines.push(`${(INPUT_LABELS[k] || ['⚙️', k])[0]} ${(INPUT_LABELS[k] || ['⚙️', k])[1]}: فعال`); return; }
         const [icon, label] = INPUT_LABELS[k] || ['⚙️', k];
         let shown = val;
         if (k === 'download_section' && /^\d+-\d+$/.test(val)) {
@@ -459,6 +469,11 @@ async function runDownload() {
             const sep = (P.joinLines || {})[el.name];
             if (sep !== undefined) v = v.split(/\r?\n/).map(x => x.trim()).filter(Boolean).join(sep);
             inputs[el.name] = v;
+        });
+
+        // چک‌باکس‌ها به‌صورت boolean (رشته‌ی "true"/"false") به workflow فرستاده می‌شن
+        checkboxFields().forEach(el => {
+            inputs[el.name] = el.checked ? 'true' : 'false';
         });
 
         if (P.trackerFile) {
