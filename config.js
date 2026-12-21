@@ -25,7 +25,12 @@ const COMMON = {
 // ======================= تنظیمات هر پنل =======================
 // اسم هر پنل باید با data-panel توی <body> فایل HTML اون پنل یکی باشه
 const PANELS = {
-
+    // ---- صفحه اصلی (index.html) ----
+    index: {
+        label: "Main",
+        repo: "telegram-downloader",
+        workflow: "instabot.yml"
+    },
     // ---- پنل گوگل درایو (gd.html) ----
     gd: {
         label: "Google Drive",
