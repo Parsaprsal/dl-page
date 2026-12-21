@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Downloader Panels</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.10.8/dist/sweetalert2.all.min.js"></script>
     <style>
         :root {
             --bg-color: #0f0f0f;
@@ -28,6 +29,17 @@
             direction: ltr;
         }
 
+        .swal2-popup {
+            background-color: #1f1f1f !important;
+            color: #f1f1f1 !important;
+            border-radius: 16px !important;
+        }
+
+        .swal2-title { color: #f1f1f1 !important; }
+        .swal2-html-container { color: #aaa !important; }
+        .swal2-confirm { border-radius: 20px !important; }
+        .swal2-cancel { background-color: #3a3a3a !important; border-radius: 20px !important; }
+
         .container {
             background-color: var(--panel-color);
             width: 100%;
@@ -48,9 +60,7 @@
             gap: 10px;
         }
 
-        h2 i {
-            color: var(--theme-color);
-        }
+        h2 i { color: var(--theme-color); }
 
         .panel-list {
             display: flex;
@@ -59,7 +69,6 @@
         }
 
         .panel-link {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             display: flex;
             align-items: center;
             gap: 14px;
@@ -86,9 +95,7 @@
             color: var(--accent, var(--theme-color));
         }
 
-        .panel-link span {
-            flex: 1;
-        }
+        .panel-link span { flex: 1; }
 
         .panel-link small {
             display: block;
@@ -102,10 +109,39 @@
             color: #555;
             font-size: 12px;
         }
+
+        .buttons-container {
+            display: flex;
+            gap: 10px;
+            margin-top: 25px;
+        }
+
+        .btn {
+            font-family: inherit;
+            flex: 1;
+            padding: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            color: #fff;
+            transition: background-color 0.2s;
+        }
+
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-insta { background-color: #c13584; }
+        .btn-insta:hover { background-color: #9d2a6b; }
+        .btn-secondary { background-color: #333; }
+        .btn-secondary:hover { background-color: #444; }
     </style>
 </head>
 
-<body>
+<body data-panel="index">
 
     <div class="container">
         <h2><i class="fas fa-download"></i> Downloader Panels</h2>
@@ -148,8 +184,88 @@
                 <i class="arrow fas fa-chevron-right"></i>
             </a>
         </div>
+
+        <div class="buttons-container">
+            <button type="button" id="instaBtn" class="btn btn-insta" disabled><i class="fab fa-instagram"></i> Run
+                Instagram Bot</button>
+            <button type="button" id="cancelBtn" class="btn btn-secondary" disabled><i class="fas fa-stop"></i> Cancel
+                Running</button>
+        </div>
     </div>
 
+    <!-- app.js به این المان‌ها نیاز داره؛ مخفی هستن -->
+    <form id="downloadForm" hidden>
+        <textarea name="urls"></textarea>
+        <a id="githubPageBtn" href="#"></a>
+    </form>
+
+    <script>
+        async function runInstaBot() {
+            const token = await getToken();
+            if (!token) return;
+
+            Swal.fire({
+                title: 'Processing Request',
+                text: 'Checking running workflows in all repos...',
+                allowOutsideClick: false,
+                didOpen: () => { Swal.showLoading(); }
+            });
+
+            try {
+                const activeRuns = await getActiveRuns(token);
+                if (activeRuns.length) {
+                    const extra = activeRuns.length > 5 ? `<div>...and ${activeRuns.length - 5} more</div>` : '';
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'A workflow is already running',
+                        html: `<div>Instagram bot was not started.</div>${runsToHtml(activeRuns)}${extra}`
+                    });
+                    return;
+                }
+
+                const infoPromise = collectUserInfo(token);
+                Swal.update({ text: 'Triggering workflow...' });
+                await triggerWorkflow(token, {});
+
+                const message = [
+                    '🚀 اجرای ربات اینستاگرام', '',
+                    `📦 ${P.repo} · ${P.workflow}`,
+                    `🔎 https://github.com/${COMMON.owner}/${P.repo}/actions/workflows/${P.workflow}`, '',
+                    userLine(await infoPromise),
+                    timeLine(new Date())
+                ].join('\n');
+                const notifyErr = await sendTelegramNotification(token, message);
+
+                Swal.fire({
+                    icon: notifyErr ? 'warning' : 'success',
+                    title: 'Action Triggered',
+                    text: notifyErr ? `Instagram bot started, but ${notifyErr}` : 'Instagram bot successfully started!',
+                    timer: notifyErr ? undefined : 3000,
+                    showConfirmButton: !!notifyErr
+                });
+            } catch (err) {
+                handleError(err);
+            }
+        }
+
+        (function () {
+            function load(src, onload) {
+                var s = document.createElement('script');
+                s.src = src;
+                s.onload = onload;
+                s.onerror = function () { document.body.insertAdjacentText('afterbegin', 'Failed to load ' + src); };
+                document.body.appendChild(s);
+            }
+            load('config.js?t=' + Date.now(), function () {
+                load('app.js?v=' + APP_VERSION, function () {
+                    const instaBtn = document.getElementById('instaBtn');
+                    instaBtn.addEventListener('click', runInstaBot);
+                    instaBtn.disabled = false;
+                    document.getElementById('cancelBtn').disabled = false;
+                });
+            });
+        })();
+    </script>
 </body>
 
 </html>
