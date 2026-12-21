@@ -138,6 +138,19 @@
         .btn-insta:hover { background-color: #9d2a6b; }
         .btn-secondary { background-color: #333; }
         .btn-secondary:hover { background-color: #444; }
+
+        .container { margin: 20px; }
+        .status { margin-top: 25px; border-top: 1px solid #333; padding-top: 18px; }
+        .status-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+        .status-head b { color: #fff; }
+        .status-head small { color: #777; font-size: 12px; }
+        .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #555; margin-right: 8px; }
+        .dot.idle { background: #21a363; }
+        .dot.busy { background: #e6a23c; }
+        .dot.error { background: #e05252; }
+        #statusBody { margin-top: 12px; font-size: 14px; color: #aaa; overflow-wrap: anywhere; }
+        #tokenBtn { margin-top: 10px; width: 100%; }
+        #tokenBtn[hidden] { display: none; }
     </style>
 </head>
 
@@ -190,6 +203,15 @@
                 Instagram Bot</button>
             <button type="button" id="cancelBtn" class="btn btn-secondary" disabled><i class="fas fa-stop"></i> Cancel
                 Running</button>
+        </div>
+
+        <div class="status">
+            <div class="status-head">
+                <b><span id="statusDot" class="dot"></span><span id="statusTitle">Loading...</span></b>
+                <small id="statusTime"></small>
+            </div>
+            <div id="statusBody"></div>
+            <button type="button" id="tokenBtn" class="btn btn-secondary" hidden><i class="fas fa-key"></i> Enter GitHub Token</button>
         </div>
     </div>
 
@@ -248,6 +270,54 @@
             }
         }
 
+        // ===== وضعیت ورکفلوها =====
+        const REFRESH_MS = 15000; // هر چند میلی‌ثانیه چک کنه
+        let statusTimer = null;
+        let checking = false;
+
+        function setStatus(state, title, html) {
+            document.getElementById('statusDot').className = 'dot ' + state;
+            document.getElementById('statusTitle').textContent = title;
+            document.getElementById('statusBody').innerHTML = html;
+        }
+
+        async function refreshStatus() {
+            clearTimeout(statusTimer);
+            if (checking || document.hidden) return;
+
+            const tokenBtn = document.getElementById('tokenBtn');
+            const token = localStorage.getItem(LS_TOKEN); // اینجا پاپ‌آپ توکن باز نمی‌شه
+            tokenBtn.hidden = !!token;
+            if (!token) {
+                setStatus('', 'Token required', 'Enter your token to see workflow status.');
+                return;
+            }
+
+            checking = true;
+            try {
+                const runs = await getActiveRuns(token);
+                if (runs.length) {
+                    setStatus('busy', `${runs.length} active workflow${runs.length > 1 ? 's' : ''}`,
+                        runs.map(r => runsToHtml([r])).join(''));
+                } else {
+                    setStatus('idle', 'Idle', 'No workflow is running or queued.');
+                }
+                document.getElementById('statusTime').textContent = 'Updated ' + new Date().toLocaleTimeString();
+            } catch (err) {
+                if (err.message === '401') {
+                    localStorage.removeItem(LS_TOKEN);
+                    tokenBtn.hidden = false;
+                    setStatus('error', 'Invalid token', 'Token rejected by GitHub.');
+                    return;
+                }
+                setStatus('error', 'Status check failed', escapeHtml(err.message));
+            } finally {
+                checking = false;
+            }
+            clearTimeout(statusTimer);
+            statusTimer = setTimeout(refreshStatus, REFRESH_MS);
+        }
+
         (function () {
             function load(src, onload) {
                 var s = document.createElement('script');
@@ -259,7 +329,16 @@
             load('config.js?t=' + Date.now(), function () {
                 load('app.js?v=' + APP_VERSION, function () {
                     const instaBtn = document.getElementById('instaBtn');
-                    instaBtn.addEventListener('click', runInstaBot);
+                    instaBtn.addEventListener('click', async () => {
+                        await runInstaBot();
+                        setTimeout(refreshStatus, 3000);
+                    });
+                    document.getElementById('tokenBtn').addEventListener('click', async () => {
+                        if (await getToken(true)) refreshStatus();
+                    });
+                    // وقتی تب مخفیه چک نمی‌کنه و با برگشتن فوراً آپدیت می‌شه
+                    document.addEventListener('visibilitychange', refreshStatus);
+                    refreshStatus();
                     instaBtn.disabled = false;
                     document.getElementById('cancelBtn').disabled = false;
                 });
