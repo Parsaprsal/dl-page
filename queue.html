@@ -106,6 +106,11 @@
         .btn-danger { background-color: var(--danger); }
         .btn-danger:hover:not(:disabled) { background-color: #962d22; }
 
+        .btn-start { background-color: #21a363; }
+        .btn-start:hover:not(:disabled) { background-color: #136e41; }
+        .icon-btn.start { background: #21a363; color: #fff; }
+        .icon-btn.start:hover:not(:disabled) { background: #136e41; }
+
         .item {
             background-color: var(--edit-color);
             border: 1px solid #333;
@@ -160,6 +165,7 @@
         <div class="toolbar">
             <label class="chk"><input type="checkbox" id="selAll"> Select all</label>
             <span class="grow" id="count"></span>
+            <button type="button" id="startQueueBtn" class="btn btn-start sm" disabled><i class="fas fa-play"></i> Start queue</button>
             <button type="button" id="refreshBtn" class="btn btn-secondary sm"><i class="fas fa-rotate"></i> Refresh</button>
             <button type="button" id="delSelBtn" class="btn btn-danger sm" disabled><i class="fas fa-trash"></i> Delete selected</button>
             <button type="button" id="clearBtn" class="btn btn-danger sm" disabled><i class="fas fa-broom"></i> Clear all</button>
@@ -251,6 +257,7 @@
                     ${chips ? `<div class="chips">${chips}</div>` : ''}
                 </div>
                 <div class="item-actions">
+                    <button class="icon-btn start" data-act="start" data-id="${id}" title="Start this item"><i class="fas fa-play"></i></button>
                     <button class="icon-btn" data-act="up" data-id="${id}" title="Move up" ${idx === 0 ? 'disabled' : ''}><i class="fas fa-arrow-up"></i></button>
                     <button class="icon-btn" data-act="down" data-id="${id}" title="Move down" ${idx === items.length - 1 ? 'disabled' : ''}><i class="fas fa-arrow-down"></i></button>
                     <button class="icon-btn" data-act="edit" data-id="${id}" title="Edit"><i class="fas fa-pen"></i></button>
@@ -266,6 +273,7 @@
             $('selAll').checked = items.length > 0 && selected.size === items.length;
             $('delSelBtn').disabled = busy || !selected.size;
             $('clearBtn').disabled = busy || !items.length;
+            $('startQueueBtn').disabled = busy || !items.length;
         }
 
         async function renderRuns(token) {
@@ -373,12 +381,126 @@
             });
         }
 
+        // ===== Start (run an item from the queue) =====
+        async function uploadFileTo(token, repo, branch, path, content) {
+            const url = `https://api.github.com/repos/${COMMON.owner}/${repo}/contents/${path}`;
+            let sha = null;
+            const getRes = await fetch(`${url}?ref=${encodeURIComponent(branch)}&_=${Date.now()}`, { headers: ghHeaders(token), cache: 'no-store' });
+            if (getRes.status === 200) sha = (await getRes.json()).sha;
+            else if (getRes.status === 401) throw new Error('401');
+            const body = { message: `Upload ${path}`, content: toBase64(content), branch };
+            if (sha) body.sha = sha;
+            for (let attempt = 1; attempt <= 5; attempt++) {
+                const res = await fetch(url, { method: 'PUT', headers: ghHeaders(token), body: JSON.stringify(body) });
+                if (res.status === 200 || res.status === 201) return;
+                if (res.status === 401) throw new Error('401');
+                if (res.status === 409 || res.status === 502) { await sleep(2000 * attempt); continue; }
+                throw new Error(`Tracker upload failed (${res.status}): ${await res.text()}`);
+            }
+            throw new Error('Tracker upload failed after 5 attempts');
+        }
+
+        async function dispatchItem(token, it) {
+            const inputs = {};
+            Object.entries(it.inputs || {}).forEach(([k, v]) => { inputs[k] = String(v ?? ''); }); // GitHub فقط رشته قبول می‌کنه
+            const res = await fetch(`https://api.github.com/repos/${COMMON.owner}/${it.repo}/actions/workflows/${it.workflow}/dispatches`, {
+                method: 'POST',
+                headers: ghHeaders(token),
+                body: JSON.stringify({ ref: it.branch || COMMON.branch, inputs })
+            });
+            if (res.status === 401) throw new Error('401');
+            if (res.status !== 204) throw new Error(`Trigger failed for ${it.repo}/${it.workflow} (${res.status}): ${await res.text()}`);
+        }
+
+        function buildQueueStartMessage(it, info) {
+            const urls = it.urls || [];
+            const lines = [`🚀 شروع دانلود از صف — ${String(it.panel || '').toUpperCase()}${it.label ? ' (' + it.label + ')' : ''}`, ''];
+            lines.push(urls.length === 1 ? '🔗 لینک (1):' : `🔗 لینک‌ها (${urls.length}):`);
+            urls.forEach((u, i) => lines.push(urls.length === 1 ? u : `${i + 1}. ${u}`));
+            lines.push('');
+            const extra = importantInputLines(it.inputs || {}, itemUrlsKey(it));
+            if (extra.length) lines.push(...extra);
+            lines.push(`📦 ${it.repo} · ${it.workflow}`);
+            lines.push(`🔎 https://github.com/${COMMON.owner}/${it.repo}/actions/workflows/${it.workflow}`);
+            lines.push('', userLine(info), timeLine(new Date()));
+            return lines.join('\n');
+        }
+
+        // id خالی = اولین آیتم صف
+        function startFromQueue(id) {
+            return withBusy(async () => {
+                const token = await getToken();
+                if (!token) return;
+
+                Swal.fire({
+                    title: 'Starting', text: 'Checking running workflows in all repos...',
+                    allowOutsideClick: false, didOpen: () => { Swal.showLoading(); }
+                });
+                const infoPromise = collectUserInfo(token);
+
+                // آخرین نسخه صف (ممکنه توی این فاصله عوض شده باشه)
+                items = (await readQueue(token)).data.queue;
+                render();
+                const it = id ? items.find(x => x.id === id) : items[0];
+                if (!it) {
+                    Swal.fire(id
+                        ? { icon: 'info', title: 'Item not found', text: 'It is no longer in the queue (maybe already processed).' }
+                        : { icon: 'info', title: 'Queue is empty', text: 'There is nothing to start.' });
+                    return;
+                }
+                if (!it.repo || !it.workflow) {
+                    throw new Error(`Item ${it.id} has no repo/workflow. Edit or delete it.`);
+                }
+
+                const runs = await getActiveRuns(token);
+                if (runs.length) {
+                    renderRuns(token);
+                    const extra = runs.length > 5 ? `<div style="color:#aaa;">...and ${runs.length - 5} more</div>` : '';
+                    Swal.fire({
+                        icon: 'warning', title: 'A workflow is already running',
+                        html: `<div style="color:#aaa;">Nothing was started.</div>${runsToHtml(runs)}${extra}`
+                    });
+                    return;
+                }
+
+                Swal.update({ text: `Starting ${it.repo} · ${it.workflow}...` });
+                if (it.tracker && it.tracker.path) {
+                    await uploadFileTo(token, it.repo, it.branch || COMMON.branch, it.tracker.path, it.tracker.content || '');
+                }
+                await dispatchItem(token, it);
+
+                // بعد از اجرای موفق از صف حذفش می‌کنیم
+                let removeErr = null;
+                try {
+                    items = await mutateQueue(token, q => q.filter(x => x.id !== it.id), `Start queue item ${it.id}`);
+                } catch (e) { removeErr = e; }
+                selected.delete(it.id);
+
+                Swal.update({ text: 'Workflow triggered. Sending Telegram notification...' });
+                const notifyErr = await sendTelegramNotification(token, buildQueueStartMessage(it, await infoPromise));
+
+                const warn = [];
+                if (removeErr) warn.push(`It was started but could not be removed from the queue (${escapeHtml(removeErr.message)}). Delete it manually to avoid running it twice.`);
+                if (notifyErr) warn.push(escapeHtml(notifyErr));
+                Swal.fire({
+                    icon: warn.length ? 'warning' : 'success',
+                    title: 'Started',
+                    html: `<div>${escapeHtml(it.label || it.panel || 'Item')} · ${escapeHtml(it.repo)} started.</div>` +
+                        warn.map(w => `<div style="color:#e6a23c; margin-top:8px;">${w}</div>`).join(''),
+                    timer: warn.length ? undefined : 3000,
+                    showConfirmButton: !!warn.length
+                });
+                setTimeout(() => renderRuns(token), 3000);
+            });
+        }
+
         // ===== Events =====
         $('list').addEventListener('click', e => {
             const b = e.target.closest('button[data-act]');
             if (!b) return;
             const id = b.dataset.id;
-            if (b.dataset.act === 'edit') editItem(id);
+            if (b.dataset.act === 'start') startFromQueue(id);
+            else if (b.dataset.act === 'edit') editItem(id);
             else if (b.dataset.act === 'del') deleteIds([id], 'Delete this item?');
             else if (b.dataset.act === 'up') moveItem(id, -1);
             else if (b.dataset.act === 'down') moveItem(id, 1);
@@ -396,6 +518,7 @@
         });
 
         $('refreshBtn').addEventListener('click', loadQueue);
+        $('startQueueBtn').addEventListener('click', () => startFromQueue(null));
         $('delSelBtn').addEventListener('click', () => deleteIds([...selected], `Delete ${selected.size} selected item(s)?`));
         $('clearBtn').addEventListener('click', () => deleteIds(items.map(i => i.id), `Clear all ${items.length} items?`));
 
