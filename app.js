@@ -410,6 +410,65 @@ async function sendTelegramNotification(token, text) {
     }
 }
 
+// ===== Queue (dl-queue.json) =====
+function fromBase64(b64) {
+    const bin = atob(String(b64).replace(/\s/g, ''));
+    return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+
+// آیتم رو به آخر صف اضافه می‌کنه و جایگاهش توی صف رو برمی‌گردونه.
+// اگه همزمان کس دیگه‌ای فایل رو عوض کرده باشه (409/422) دوباره می‌خونه و تلاش می‌کنه.
+async function addToQueue(token, item) {
+    const q = COMMON.queue;
+    const branch = q.branch || COMMON.branch;
+    const url = `https://api.github.com/repos/${COMMON.owner}/${q.repo}/contents/${q.path}`;
+
+    for (let attempt = 1; attempt <= 5; attempt++) {
+        let sha = null;
+        let data = {};
+        const getRes = await fetch(`${url}?ref=${encodeURIComponent(branch)}&_=${Date.now()}`, { headers: ghHeaders(token), cache: 'no-store' });
+        if (getRes.status === 200) {
+            const file = await getRes.json();
+            sha = file.sha;
+            const text = fromBase64(file.content || '').trim();
+            try { data = text ? JSON.parse(text) : {}; } catch (e) { throw new Error(`${q.path} is not valid JSON`); }
+        } else if (getRes.status === 401) {
+            throw new Error('401');
+        } else if (getRes.status !== 404) {
+            throw new Error(`Could not read ${q.path} (HTTP ${getRes.status})`);
+        }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+        if (!Array.isArray(data.queue)) data.queue = [];
+        data.queue.push(item);
+
+        const body = { message: `Queue ${item.id}`, content: toBase64(JSON.stringify(data, null, 2) + '\n'), branch };
+        if (sha) body.sha = sha;
+        const res = await fetch(url, { method: 'PUT', headers: ghHeaders(token), body: JSON.stringify(body) });
+        if (res.status === 200 || res.status === 201) return data.queue.length;
+        if (res.status === 401) throw new Error('401');
+        if (res.status === 409 || res.status === 422 || res.status === 502) {
+            await new Promise(r => setTimeout(r, 1500 * attempt));
+            continue;
+        }
+        throw new Error(`Queue update failed (${res.status}): ${await res.text()}`);
+    }
+    throw new Error('Queue update failed after 5 attempts');
+}
+
+function buildQueueMessage({ item, position, blocking, info, at }) {
+    const urlsKey = (P.renameInputs && P.renameInputs.urls) || 'urls';
+    const lines = [`⏳ اضافه شدن به صف — ${panelTitle()}`, ''];
+    lines.push(`🔗 لینک‌ها (${item.urls.length}):`);
+    item.urls.forEach((u, i) => lines.push(`${i + 1}. ${u}`));
+    lines.push('');
+    const extra = importantInputLines(item.inputs, urlsKey);
+    if (extra.length) lines.push(...extra);
+    lines.push(`📦 ${item.repo} · ${item.workflow}`);
+    lines.push(`📋 جایگاه در صف: ${position}`);
+    lines.push(`🚧 در حال اجرا: ${blocking.slice(0, 5).map(r => `${r._repo} · ${r.name}`).join('، ')}`);
+    lines.push('', userLine(info), timeLine(at));
+    return lines.join('\n');
+}
 // ===== Submit =====
 async function runDownload() {
     const urls = urlsEl.value.split('\n').map(u => u.trim()).filter(Boolean);
@@ -447,52 +506,76 @@ async function runDownload() {
 
     try {
         // قبل از شروع، چک کن workflow در حال اجرا نداشته باشیم
+
+
         const activeRuns = await getActiveRuns(token);
+
+        inputs.urls = urls.join(P.urlsSeparator ?? ' ');
+        inputs.password = passwordEl ? passwordEl.value : '';
+        extraFields().forEach(el => {
+            let v = el.value;
+            const sep = (P.joinLines || {})[el.name];
+            if (sep !== undefined) v = v.split(/\r?\n/).map(x => x.trim()).filter(Boolean).join(sep);
+            inputs[el.name] = v;
+        });
+        checkboxFields().forEach(el => {
+            inputs[el.name] = el.checked ? 'true' : 'false';
+        });
+
+        // فایل tracker فعلاً فقط آماده می‌شه؛ آپلودش بعد از تصمیم (اجرا یا صف) انجام می‌شه
+        const id = randomId();
+        let tracker = null;
+        if (P.trackerFile) {
+            const mdFilename = `downloading_${id}.md`;
+            tracker = {
+                path: `${P.githubFolder}/${mdFilename}`,
+                content: urls.map(u => `"${u}","${id}"`).join('\n') + '\n'
+            };
+            inputs.downloading_file = mdFilename;
+        }
+
+        Object.assign(inputs, P.fixedInputs || {});
+        Object.entries(P.renameInputs || {}).forEach(([from, to]) => {
+            if (from in inputs) { inputs[to] = inputs[from]; delete inputs[from]; }
+        });
+        (P.skipInputs || []).forEach(k => { delete inputs[k]; });
+
+        // ورکفلو در حال اجراست: درخواست کامل توی صف ذخیره می‌شه
         if (activeRuns.length) {
+            Swal.update({ text: 'A workflow is running. Adding this request to the queue...' });
+            const info = await infoPromise;
+            const item = {
+                id,
+                queuedAt: new Date().toISOString(),
+                queuedBy: info.login || null,
+                panel: PANEL_ID,
+                label: P.label || null,
+                repo: P.repo,
+                workflow: P.workflow,
+                branch: COMMON.branch,
+                githubFolder: P.githubFolder || null,
+                urls,
+                inputs,      // ورودی‌های نهایی ورکفلو (بعد از rename/skip)
+                tracker      // مسیر و محتوای فایل tracker که هنوز آپلود نشده (یا null)
+            };
+            const position = await addToQueue(token, item);
+
+            Swal.update({ text: 'Added to queue. Sending Telegram notification...' });
+            const notifyErr = await sendTelegramNotification(token, buildQueueMessage({
+                item, position, blocking: activeRuns, info, at: new Date()
+            }));
             const extra = activeRuns.length > 5 ? `<div style="color:#aaa;">...and ${activeRuns.length - 5} more</div>` : '';
             Swal.fire({
-                icon: 'warning',
-                title: 'A workflow is already running',
-                html: `<div style="color:#aaa;">Download was not started.</div>${runsToHtml(activeRuns)}${extra}`,
+                icon: notifyErr ? 'warning' : 'info',
+                title: 'Added to queue',
+                html: `<div style="color:#aaa;">A workflow is already running, so this request was saved to the queue (position ${position}).</div>${runsToHtml(activeRuns)}${extra}${notifyErr ? `<div style="color:#e6a23c; margin-top:8px;">${escapeHtml(notifyErr)}</div>` : ''}`,
                 confirmButtonText: 'OK'
             });
             return;
         }
 
         Swal.update({ text: 'Uploading tracker file and triggering workflow...' });
-
-        inputs.urls = urls.join(P.urlsSeparator ?? ' ');
-        inputs.password = passwordEl ? passwordEl.value : '';
-        extraFields().forEach(el => {
-            let v = el.value;
-            // فیلدهای چندخطی که باید با جداکننده مشخص به یه رشته تبدیل بشن (joinLines توی config.js)
-            const sep = (P.joinLines || {})[el.name];
-            if (sep !== undefined) v = v.split(/\r?\n/).map(x => x.trim()).filter(Boolean).join(sep);
-            inputs[el.name] = v;
-        });
-
-        // چک‌باکس‌ها به‌صورت boolean (رشته‌ی "true"/"false") به workflow فرستاده می‌شن
-        checkboxFields().forEach(el => {
-            inputs[el.name] = el.checked ? 'true' : 'false';
-        });
-
-        if (P.trackerFile) {
-            const id = randomId();
-            const mdFilename = `downloading_${id}.md`;
-            const mdContent = urls.map(u => `"${u}","${id}"`).join('\n') + '\n';
-            await uploadFile(token, `${P.githubFolder}/${mdFilename}`, mdContent);
-            inputs.downloading_file = mdFilename;
-        }
-
-        Object.assign(inputs, P.fixedInputs || {});
-
-        // تغییر اسم ورودی‌ها برای workflowهایی که اسم دیگه‌ای دارن (renameInputs توی config.js)
-        Object.entries(P.renameInputs || {}).forEach(([from, to]) => {
-            if (from in inputs) { inputs[to] = inputs[from]; delete inputs[from]; }
-        });
-
-        // ورودی‌هایی که workflow این پنل نداره (از skipInputs توی config.js) حذف می‌شن
-        (P.skipInputs || []).forEach(k => { delete inputs[k]; });
+        if (tracker) await uploadFile(token, tracker.path, tracker.content);
 
         await triggerWorkflow(token, inputs);
         const startedAt = new Date();
