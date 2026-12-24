@@ -7,7 +7,12 @@ const COMMON = {
     owner: "Parsaprsal",
     branch: "main",
     baleUserId: "1456060418",
-
+    // صف درخواست‌ها وقتی ورکفلویی در حال اجراست
+    queue: {
+        repo: "telegram-downloader",
+        path: "dl-queue.json",
+        branch: ""        // خالی = COMMON.branch
+    },
     // اعلان تلگرام برای هر شروع/لغو عملیات (با Bot API).
     // توکن بات و chat_id از یه فایل JSON توی یه ریپوی پرایوت خونده می‌شن، با همون توکن گیتهاب کاربر:
     //   { "bot_token": "123456789:AAF...", "chat_id": -1004486372220 }
