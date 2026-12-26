@@ -257,6 +257,72 @@
         }
 
         /* ===== ADDED: Toggle switch styles (end) ===== */
+
+
+
+        
+        .file-picker {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 12px;
+            background: var(--edit-color);
+            border: 1px dashed #444;
+            border-radius: 6px;
+            font-size: 14px;
+            color: #888;
+            transition: border-color .2s, background-color .2s;
+        }
+        
+        .file-picker:hover,
+        .file-picker:focus-within {
+            border-color: var(--theme-color);
+            background: #181212;
+        }
+        
+        /* ورودی اصلی نامرئیه ولی کل کادر رو می‌پوشونه، پس کلیک و کشیدن کار می‌کنه */
+        .file-picker input {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+        
+        .file-picker .file-icon {
+            color: var(--theme-color);
+            font-size: 18px;
+        }
+        
+        .file-picker span {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        
+        .file-picker.has-file {
+            border-style: solid;
+            border-color: var(--theme-color);
+            color: #fff;
+        }
+        
+        .file-picker button {
+            position: relative;
+            display: none;
+            background: #333;
+            color: #fff;
+            border: 0;
+            border-radius: 50%;
+            width: 26px;
+            height: 26px;
+            cursor: pointer;
+        }
+        
+        .file-picker button:hover { background: var(--theme-color); }
+        .file-picker.has-file button { display: block; }
     </style>
 </head>
 
@@ -313,8 +379,15 @@
                 </div>
             </div>
             <div class="form-group">
-                <label><i class="fas fa-cookie-bite"></i> فایل کوکی (اختیاری):</label>
-                <input type="file" id="cookiesFile" accept=".txt">
+                <label><i class="fas fa-cookie-bite"></i> Cookies File (Optional):</label>
+                <div class="file-picker">
+                    <input type="file" id="cookiesFile" accept=".txt">
+                    <i class="fas fa-file-arrow-up file-icon"></i>
+                    <span id="cookiesName">Choose cookies.txt or drop it here</span>
+                    <button type="button" id="cookiesClear" title="Remove file" aria-label="Remove file">
+                        <i class="fas fa-xmark"></i>
+                    </button>
+                </div>
             </div>
             <div class="buttons-container">
                 <button type="submit" id="downloadBtn" class="btn btn-run"><i class="fas fa-play"></i>
@@ -326,6 +399,25 @@
             </div>
         </form>
     </div>
+    <script>
+        (function () {
+            const input = document.getElementById('cookiesFile');
+            const name = document.getElementById('cookiesName');
+            const emptyText = name.textContent;
+    
+            function refresh() {
+                const file = input.files[0];
+                name.textContent = file ? file.name : emptyText;
+                input.parentElement.classList.toggle('has-file', !!file);
+            }
+    
+            input.addEventListener('change', refresh);
+            document.getElementById('cookiesClear').addEventListener('click', () => {
+                input.value = '';
+                refresh();
+            });
+        })();
+    </script>
     <script>
         // لودر: config.js همیشه تازه گرفته می‌شه و نسخه app.js از APP_VERSION توی config.js میاد
         (function () {
