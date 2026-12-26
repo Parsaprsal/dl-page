@@ -98,7 +98,7 @@ const PANELS = {
         trackerFile: false,
         skipInputs: [],
         renameInputs: { files: "file_filter" },   // فیلد Files صفحه = ورودی file_filter توی workflow
-        joinLines: { files: "," },                // هر خط فیلد Files با کاما به هم وصل می‌شه
+        joinLines: { files: ",,," },                // هر خط فیلد Files با کاما به هم وصل می‌شه
         urlsSeparator: " ",
         fixedInputs: {
             send_to_bale: "true",
