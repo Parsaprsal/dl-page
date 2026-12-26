@@ -111,9 +111,9 @@ const PANELS = {
     url: {
         label: "Direct URL",
         repo: "telegram-downloader",
-        workflow: "main-a.yml",
+        workflow: "direct-downloader.yml",
         githubFolder: "downloadings",
-        trackerFile: true,
+        trackerFile: false,
         skipInputs: [],
         renameInputs: {},
         urlsSeparator: " ",
