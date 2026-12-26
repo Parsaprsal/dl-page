@@ -646,7 +646,6 @@ async function runDownload() {
             });
             return;
         }
-
         Swal.update({ text: tracker ? 'Uploading tracker file and triggering workflow...' : 'Triggering workflow...' });
         if (tracker) await uploadFile(token, tracker.path, tracker.content);
 
