@@ -53,6 +53,11 @@
         const app = document.createElement('script');
         app.src = 'app.js?v=' + APP_VERSION;
         app.onerror = () => showError('Failed to load app.js');
+        // بعضی صفحه‌ها بعد از لود app.js کار اضافه دارن
+        app.onload = () => {
+            if (typeof onPanelReady === 'function') onPanelReady();   // index.html
+            else if (typeof loadQueue === 'function') loadQueue();    // queue.html
+        };
         document.body.appendChild(app);
     }).catch(err => showError('Failed to load config.js: ' + err.message));
 })();
