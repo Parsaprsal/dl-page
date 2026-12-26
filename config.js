@@ -95,7 +95,7 @@ const PANELS = {
         repo: "torrent-downloader",
         workflow: "torrent-downloader.yml",
         githubFolder: "downloadings",
-        trackerFile: true,
+        trackerFile: false,
         skipInputs: [],
         renameInputs: { files: "file_filter" },   // فیلد Files صفحه = ورودی file_filter توی workflow
         joinLines: { files: "," },                // هر خط فیلد Files با کاما به هم وصل می‌شه
