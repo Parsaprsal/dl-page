@@ -61,23 +61,58 @@ loadState();
 
 
 // ===== YouTube cookies (yt panel only) =====
+const LS_COOKIES = 'yt_cookies';
 const cookiesFileEl = document.getElementById('cookiesFile');
-localStorage.removeItem('yt_cookies_b64');   // پاک کردن کوکی ذخیره‌شده‌ی نسخه قبل
 
-async function readCookies() {
-    const file = cookiesFileEl && cookiesFileEl.files[0];
-    if (!file) return '';
-    // فقط کوکی‌های youtube.com فرستاده می‌شن
-    const lines = (await file.text()).split(/\r?\n/).filter(l => {
-        const f = l.split('\t');
-        return f.length === 7 && /(^|\.)youtube\.com$/.test(f[0].replace(/^#HttpOnly_/, ''));
-    });
-    if (!lines.length) throw new Error('کوکی یوتیوب توی فایل پیدا نشد.');
-    const b64 = toBase64('# Netscape HTTP Cookie File\n' + lines.join('\n') + '\n');
-    if (b64.length > 60000) throw new Error('حجم کوکی‌ها زیاده.');
-    return b64;
+function readCookies() {
+    if (!cookiesFileEl) return '';
+    try {
+        return JSON.parse(localStorage.getItem(LS_COOKIES))?.data || '';
+    } catch (e) {
+        return '';
+    }
 }
 
+if (cookiesFileEl) {
+    const nameEl = document.getElementById('cookiesName');
+    const emptyText = nameEl.textContent;
+
+    function showCookies() {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(LS_COOKIES)); } catch (e) { }
+        nameEl.textContent = saved ? `${saved.name} (saved)` : emptyText;
+        cookiesFileEl.parentElement.classList.toggle('has-file', !!saved);
+    }
+
+    cookiesFileEl.addEventListener('change', async () => {
+        const file = cookiesFileEl.files[0];
+        if (!file) return;
+        localStorage.removeItem(LS_COOKIES);   // قبلی پاک می‌شه
+        try {
+            // فقط کوکی‌های youtube.com نگه داشته می‌شن
+            const lines = (await file.text()).split(/\r?\n/).filter(l => {
+                const f = l.split('\t');
+                return f.length === 7 && /(^|\.)youtube\.com$/.test(f[0].replace(/^#HttpOnly_/, ''));
+            });
+            if (!lines.length) throw new Error('کوکی یوتیوب توی فایل پیدا نشد.');
+            const data = toBase64('# Netscape HTTP Cookie File\n' + lines.join('\n') + '\n');
+            if (data.length > 60000) throw new Error('حجم کوکی‌ها زیاده.');
+            localStorage.setItem(LS_COOKIES, JSON.stringify({ name: file.name, data }));
+        } catch (err) {
+            handleError(err);
+        }
+        cookiesFileEl.value = '';   // تا همون فایل رو هم بشه دوباره انتخاب کرد
+        showCookies();
+    });
+
+    document.getElementById('cookiesClear').addEventListener('click', () => {
+        localStorage.removeItem(LS_COOKIES);
+        cookiesFileEl.value = '';
+        showCookies();
+    });
+
+    showCookies();
+}
 // ===== GitHub API helpers =====
 async function getToken(forcePrompt = false) {
     let token = localStorage.getItem(LS_TOKEN);
