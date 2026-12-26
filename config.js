@@ -78,7 +78,7 @@ const PANELS = {
         repo: "telegram-downloader",
         workflow: "send-to-telegram.yml",
         githubFolder: "downloadings",
-        trackerFile: true,
+        trackerFile: false,
         skipInputs: [],
         renameInputs: {},
         urlsSeparator: " ",
