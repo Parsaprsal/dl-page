@@ -317,7 +317,7 @@ const INPUT_LABELS = {
     free_disk_space: ['🧹', 'آزادسازی فضای دیسک'],
     
 };
-const HIDDEN_INPUTS = ['downloading_file', 'send_to_bale', 'save_to_github', 'bale_user_id', 'password'];
+const HIDDEN_INPUTS = ['downloading_file', 'send_to_bale', 'save_to_github', 'bale_user_id', 'password', 'cookies'];
 
 function importantInputLines(inputs, urlsKey) {
     const n = COMMON.notify || {};
