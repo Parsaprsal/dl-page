@@ -58,6 +58,42 @@ formEl.addEventListener('input', saveState);
 formEl.addEventListener('change', saveState);
 loadState();
 
+
+
+// ===== YouTube cookies (yt panel only) =====
+const LS_COOKIES = 'yt_cookies_b64';
+const cookiesChk = document.getElementById('sendCookies');
+const cookiesFileEl = document.getElementById('cookiesFile');
+
+if (cookiesChk && cookiesFileEl) {
+    const box = document.getElementById('cookiesBox');
+    const info = document.getElementById('cookiesInfo');
+    info.textContent = localStorage.getItem(LS_COOKIES) ? 'کوکی ذخیره شده ✅ (برای تعویض، فایل جدید انتخاب کن)' : 'فایل cookies.txt رو انتخاب کن';
+
+    cookiesChk.addEventListener('change', () => {
+        box.style.display = cookiesChk.checked ? 'block' : 'none';
+    });
+
+    cookiesFileEl.addEventListener('change', async () => {
+        const file = cookiesFileEl.files[0];
+        if (!file) return;
+        // فقط کوکی‌های youtube.com نگه داشته می‌شن
+        const lines = (await file.text()).split(/\r?\n/).filter(l => {
+            const f = l.split('\t');
+            return f.length === 7 && /(^|\.)youtube\.com$/.test(f[0].replace(/^#HttpOnly_/, ''));
+        });
+        const b64 = lines.length ? toBase64('# Netscape HTTP Cookie File\n' + lines.join('\n') + '\n') : '';
+        if (!b64 || b64.length > 60000) {
+            info.textContent = b64 ? '❌ حجم کوکی‌ها زیاده' : '❌ کوکی یوتیوب توی فایل پیدا نشد';
+            localStorage.removeItem(LS_COOKIES);
+            return;
+        }
+        localStorage.setItem(LS_COOKIES, b64);
+        info.textContent = `✅ ${lines.length} کوکی ذخیره شد`;
+    });
+}
+
+
 // ===== GitHub API helpers =====
 async function getToken(forcePrompt = false) {
     let token = localStorage.getItem(LS_TOKEN);
@@ -521,7 +557,14 @@ async function runDownload() {
         checkboxFields().forEach(el => {
             inputs[el.name] = el.checked ? 'true' : 'false';
         });
-
+        if (cookiesChk && cookiesChk.checked) {
+            const c = localStorage.getItem(LS_COOKIES);
+            if (!c) {
+                Swal.fire({ icon: 'warning', title: 'No cookies', text: 'اول فایل cookies.txt رو انتخاب کن.' });
+                return;
+            }
+            inputs.cookies = c;
+        }
         // فایل tracker فعلاً فقط آماده می‌شه؛ آپلودش بعد از تصمیم (اجرا یا صف) انجام می‌شه
         const id = randomId();
         let tracker = null;
@@ -542,6 +585,19 @@ async function runDownload() {
 
         // ورکفلو در حال اجراست: درخواست کامل توی صف ذخیره می‌شه
         if (activeRuns.length) {
+            if (inputs.cookies) {
+                const ans = await Swal.fire({
+                    icon: 'warning',
+                    title: 'ورکفلو در حال اجراست',
+                    text: 'کوکی توی صف ذخیره نمی‌شه. بدون کوکی به صف اضافه بشه؟',
+                    showCancelButton: true,
+                    confirmButtonText: 'بله',
+                    cancelButtonText: 'لغو'
+                });
+                if (!ans.isConfirmed) return;
+                delete inputs.cookies;
+                Swal.fire({ title: 'Processing Request', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            }
             Swal.update({ text: 'A workflow is running. Adding this request to the queue...' });
             const info = await infoPromise;
             const item = {
