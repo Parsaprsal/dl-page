@@ -117,7 +117,11 @@ const PANELS = {
         skipInputs: [],
         renameInputs: {},
         urlsSeparator: " ",
-        fixedInputs: {}
+        fixedInputs: {
+            send_to_bale: "true",
+            save_to_github: "false",
+            bale_user_id: COMMON.baleUserId
+        }
     },
 
     // ---- پنل MySite (ph.html) ----
