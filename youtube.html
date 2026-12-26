@@ -400,25 +400,6 @@
         </form>
     </div>
     <script>
-        (function () {
-            const input = document.getElementById('cookiesFile');
-            const name = document.getElementById('cookiesName');
-            const emptyText = name.textContent;
-    
-            function refresh() {
-                const file = input.files[0];
-                name.textContent = file ? file.name : emptyText;
-                input.parentElement.classList.toggle('has-file', !!file);
-            }
-    
-            input.addEventListener('change', refresh);
-            document.getElementById('cookiesClear').addEventListener('click', () => {
-                input.value = '';
-                refresh();
-            });
-        })();
-    </script>
-    <script>
         // لودر: config.js همیشه تازه گرفته می‌شه و نسخه app.js از APP_VERSION توی config.js میاد
         (function () {
             function load(src, onload) {
